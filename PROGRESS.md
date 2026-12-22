@@ -28,7 +28,7 @@ taken. Stop with Ctrl+C.
 
 - [x] 1. Python analyzer and clickable graph
 - [x] 2. JavaScript, Java, C and C++
-- [ ] 3. YAML, Dockerfile and Docker Compose
+- [x] 3. YAML, Dockerfile and Docker Compose
 - [ ] 4. Folder grouping, search and focus on one file
 - [ ] 5. Compare two branches or commits
 - [ ] 6. History slider
@@ -37,5 +37,4 @@ taken. Stop with Ctrl+C.
 
 ## Next step
 
-Step 3: add analyzers for YAML, Dockerfile and Docker Compose. These add nodes
-that are not files, such as images and services.
+Step 4: group nodes by folder, add search and focus on one file.

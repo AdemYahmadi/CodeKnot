@@ -2,6 +2,8 @@
 
 const COLORS = ["#2f6fd0", "#d9822b", "#2b9a66", "#8e4ec6", "#c93c5a", "#1797a6"];
 const UNKNOWN_COLOR = "#9aa5b1";
+// Files are circles, every other kind gets the next shape.
+const SHAPES = ["round-rectangle", "diamond", "hexagon", "triangle"];
 
 const LAYOUT = {
   name: "cose",
@@ -33,6 +35,7 @@ function drawGraph(graph) {
         selector: "node",
         style: {
           label: "data(label)",
+          shape: "data(shape)",
           "background-color": "data(color)",
           color: "#1f2933",
           "font-size": 12,
@@ -89,23 +92,27 @@ function drawGraph(graph) {
 }
 
 function toElements(graph) {
-  const languages = [...new Set(graph.nodes.map((node) => node.language).filter(Boolean))];
+  const groups = [...new Set(graph.nodes.map(colorGroup).filter(Boolean))];
+  const kinds = [...new Set(graph.nodes.map((node) => node.kind))].filter((kind) => kind !== "file");
   const nameCounts = {};
   for (const node of graph.nodes) {
-    const name = lastParts(node.id, 1);
+    const name = node.meta.name || lastParts(node.id, 1);
     nameCounts[name] = (nameCounts[name] || 0) + 1;
   }
 
   const nodes = graph.nodes.map((node) => {
-    const name = lastParts(node.id, 1);
+    const name = node.meta.name || lastParts(node.id, 1);
+    const isRepeatedFile = !node.meta.name && nameCounts[name] > 1;
+    const group = colorGroup(node);
     return {
       data: {
         id: node.id,
         // Files that share a name also show their folder.
-        label: shorten(nameCounts[name] > 1 ? lastParts(node.id, 2) : name),
-        color: node.language
-          ? COLORS[languages.indexOf(node.language) % COLORS.length]
-          : UNKNOWN_COLOR,
+        label: shorten(isRepeatedFile ? lastParts(node.id, 2) : name),
+        color: group ? COLORS[groups.indexOf(group) % COLORS.length] : UNKNOWN_COLOR,
+        shape: node.kind === "file"
+          ? "ellipse"
+          : SHAPES[kinds.indexOf(node.kind) % SHAPES.length],
         node,
       },
     };
@@ -114,6 +121,10 @@ function toElements(graph) {
     data: { source: link.from, target: link.to, type: link.type },
   }));
   return { nodes, edges };
+}
+
+function colorGroup(node) {
+  return node.language || (node.kind === "file" ? null : node.kind);
 }
 
 function lastParts(id, count) {
@@ -136,17 +147,21 @@ function showSummary(graph) {
 function showNode(node, select) {
   const { id, kind, language, meta } = node.data("node");
   details.replaceChildren(
-    element("h1", id),
+    element("h1", meta.name || id),
     element("p", [kind, language].filter(Boolean).join(", ")),
-    ...Object.entries(meta).map(([key, value]) => element("p", `${key}: ${value}`)),
-    ...nodeList("Depends on", node.outgoers("node"), select),
-    ...nodeList("Used by", node.incomers("node"), select),
+    ...Object.entries(meta)
+      .filter(([key]) => key !== "name")
+      .map(([key, value]) => element("p", `${key}: ${value}`)),
+    ...linkList("Depends on", node.outgoers("edge"), (edge) => edge.target(), select),
+    ...linkList("Used by", node.incomers("edge"), (edge) => edge.source(), select),
   );
 }
 
-function nodeList(title, nodes, select) {
-  const items = nodes.map((node) => {
-    const button = element("button", node.id());
+function linkList(title, edges, otherEnd, select) {
+  const items = edges.map((edge) => {
+    const node = otherEnd(edge);
+    const button = element("button", node.data("node").meta.name || node.id());
+    button.append(element("small", edge.data("type").replaceAll("_", " ")));
     button.addEventListener("click", () => select(node));
     return button;
   });
