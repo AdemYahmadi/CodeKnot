@@ -18,9 +18,29 @@ let typing;
 
 async function startVersions() {
   showVersions();
+  setMode(page.dataset.mode);
   const { commits } = await loadVersions("", 0);
-  // Without commits there is nothing to compare.
-  byId("compare").hidden = !commits.length;
+  if (commits.length) return;
+  byId("show-compare").disabled = true;
+  byId("show-compare").setAttribute("aria-label", "Compare needs a git project with commits");
+}
+
+// Leaving the comparison keeps it for the next time, closing it does not.
+function setMode(mode) {
+  if (versions.old && mode === "graph") {
+    sessionStorage.setItem("comparison", location.search);
+    location.search = "";
+    return;
+  }
+  const last = sessionStorage.getItem("comparison");
+  if (!versions.old && mode === "compare" && last) {
+    location.search = last;
+    return;
+  }
+  page.dataset.mode = mode;
+  byId("show-graph").setAttribute("aria-pressed", mode === "graph");
+  byId("show-compare").setAttribute("aria-pressed", mode === "compare");
+  document.dispatchEvent(new Event("modechange"));
 }
 
 function loadVersions(search, skip) {
@@ -41,9 +61,9 @@ function showVersions(details) {
     button.querySelector(".date").textContent = date || "";
     button.title = name;
   }
-  byId("swap-versions").hidden = byId("close-compare").hidden = !versions.old;
+  byId("only-changes").disabled = !versions.old;
   // The older side of a comparison is always a branch or commit.
-  byId("swap-versions").disabled = !versions.new;
+  byId("swap-versions").disabled = !versions.old || !versions.new;
 }
 
 function shortId(id) {
@@ -51,6 +71,7 @@ function shortId(id) {
 }
 
 function compareVersions(old, next) {
+  sessionStorage.removeItem("comparison");
   const address = new URLSearchParams();
   if (old) address.set("old", old);
   if (old && next) address.set("new", next);
@@ -198,7 +219,12 @@ for (const [side, button] of Object.entries(versionButtons)) {
   button.addEventListener("click", () => (picking === side ? closePicker() : openPicker(side)));
 }
 byId("swap-versions").addEventListener("click", () => compareVersions(versions.new, versions.old));
-byId("close-compare").addEventListener("click", () => compareVersions("", ""));
+byId("close-compare").addEventListener("click", () => {
+  if (versions.old) compareVersions("", "");
+  else setMode("graph");
+});
+byId("show-graph").addEventListener("click", () => setMode("graph"));
+byId("show-compare").addEventListener("click", () => page.dataset.mode === "compare" || setMode("compare"));
 
 pickerSearch.addEventListener("input", () => {
   // Enter must not choose from the list of an earlier search.

@@ -37,7 +37,7 @@ def create_server(folder: Path, port: int) -> ThreadingHTTPServer:
                             graph = compare_graphs(folder, query["old"], query.get("new"))
                         else:
                             graph = build_graph(folder)
-                    self.send_json(graph)
+                    self.send_json({"project": folder.resolve().name, **graph})
                 elif url.path == "/versions.json":
                     skip = int(query.get("skip", 0))
                     self.send_json(list_versions(folder, query.get("search", ""), skip))

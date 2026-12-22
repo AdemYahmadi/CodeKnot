@@ -24,8 +24,8 @@ python -m pytest
 Pass any other project folder to see its graph. Use `--port` if port 8000 is
 taken. Stop with Ctrl+C.
 
-Reload the page to read the files again. In a git repository, choose two
-branches or commits under "Compare versions" to see what changed. The project itself is not
+Reload the page to read the files again. In a git repository, open Compare on
+the left and choose two branches or commits to see what changed. The project itself is not
 touched. A renamed file counts as removed and added.
 
 File icons come from [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme)
