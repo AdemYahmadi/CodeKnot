@@ -17,13 +17,16 @@ pip install -r requirements.txt
 ## Run
 
 ```sh
-python -m app examples/sample_python   # prints an empty graph for now
+python -m app examples/sample_python   # opens the graph in your browser
 python -m pytest
 ```
 
+Pass any other project folder to see its graph. Use `--port` if port 8000 is
+taken. Stop with Ctrl+C.
+
 ## Roadmap
 
-- [ ] 1. Python analyzer and clickable graph (structure and stubs are done)
+- [x] 1. Python analyzer and clickable graph
 - [ ] 2. JavaScript, Java, C and C++
 - [ ] 3. YAML, Dockerfile and Docker Compose
 - [ ] 4. Folder grouping, search and focus on one file
@@ -34,5 +37,5 @@ python -m pytest
 
 ## Next step
 
-Finish step 1: scan the folder, find Python imports with Tree-sitter, serve
-the page locally and draw the graph.
+Step 2: add analyzers for JavaScript, Java, C and C++, each as one new file in
+`app/analyzers/`.
