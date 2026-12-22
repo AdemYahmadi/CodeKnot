@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 from app.core import build_graph
@@ -50,3 +51,42 @@ def test_import_styles(tmp_path):
         ("run.py", "pkg/sub/__init__.py"),
         ("run.py", "pkg/a.py"),
     }
+
+
+def test_javascript_imports(tmp_path):
+    files = {
+        "main.mjs": 'import React from "react";\nimport "./style.css";\n'
+        'import { a } from "./lib";\nexport * from "./lib/b.js";\n',
+        "style.css": "",
+        "lib/index.js": 'const b = require("./b");\nconst fs = require("fs");\n'
+        'const load = () => import("../view");\n// require("../main.mjs")\n',
+        "lib/b.js": 'require("..");\nrequire(name);\nother("../view");\n',
+        "view.jsx": 'import a from "./lib/";\nexport default () => <a.B />;\n',
+        "index.js": 'import "../outside.js";\nimport "./missing";\n',
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    graph = build_graph(tmp_path)
+    assert {(link["from"], link["to"]) for link in graph["links"]} == {
+        ("main.mjs", "style.css"),
+        ("main.mjs", "lib/index.js"),
+        ("main.mjs", "lib/b.js"),
+        ("lib/index.js", "lib/b.js"),
+        ("lib/index.js", "view.jsx"),
+        ("lib/b.js", "index.js"),
+        ("view.jsx", "lib/index.js"),
+    }
+
+
+def test_gitignored_files_are_left_out(tmp_path):
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    (tmp_path / ".gitignore").write_text("cache/\n")
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "data.sqlite").write_text("")
+    (tmp_path / "notes.txt").write_text("")
+
+    graph = build_graph(tmp_path)
+    assert {node["id"] for node in graph["nodes"]} == {".gitignore", "notes.txt"}

@@ -16,7 +16,15 @@ function drawGraph(graph) {
   const cy = cytoscape({
     container: document.getElementById("graph"),
     elements: toElements(graph),
-    layout: { name: "cose", animate: false, nodeDimensionsIncludeLabels: true, padding: 40 },
+    layout: {
+      name: "cose",
+      animate: false,
+      nodeDimensionsIncludeLabels: true,
+      nodeRepulsion: () => 20000,
+      idealEdgeLength: () => 70,
+      componentSpacing: 110,
+      padding: 40,
+    },
     maxZoom: 3,
     style: [
       {
@@ -79,7 +87,7 @@ function toElements(graph) {
       data: {
         id: node.id,
         // Files that share a name also show their folder.
-        label: nameCounts[name] > 1 ? lastParts(node.id, 2) : name,
+        label: shorten(nameCounts[name] > 1 ? lastParts(node.id, 2) : name),
         color: node.language
           ? COLORS[languages.indexOf(node.language) % COLORS.length]
           : UNKNOWN_COLOR,
@@ -95,6 +103,11 @@ function toElements(graph) {
 
 function lastParts(id, count) {
   return id.split("/").slice(-count).join("/");
+}
+
+// Keeps the end of long names, because it holds the file ending.
+function shorten(name) {
+  return name.length > 22 ? `${name.slice(0, 11)}…${name.slice(-10)}` : name;
 }
 
 function showSummary(graph) {

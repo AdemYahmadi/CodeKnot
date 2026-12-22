@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
-from app.analyzers.base import Analyzer
+from app.analyzers.base import Analyzer, file_graph
 
 PYTHON = Language(tree_sitter_python.language())
 IMPORTS = Query(PYTHON, "[(import_statement) (import_from_statement)] @import")
@@ -25,19 +25,7 @@ class PythonAnalyzer(Analyzer):
         targets = set()
         for statement in statements:
             targets.update(find_targets(statement, file, files))
-        targets.discard(file)
-
-        node = {
-            "id": file,
-            "kind": "file",
-            "language": "python",
-            "meta": {"lines": len(source.splitlines())},
-        }
-        links = [
-            {"from": file, "to": target, "type": "import"}
-            for target in sorted(targets)
-        ]
-        return {"nodes": [node], "links": links}
+        return file_graph(file, "python", source, targets)
 
 
 def find_targets(statement: Node, file: str, files: Set[str]) -> Iterator[str]:
