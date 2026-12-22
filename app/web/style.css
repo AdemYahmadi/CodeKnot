@@ -23,10 +23,23 @@ aside {
   border-left: 1px solid #d9dee5;
 }
 
+#search {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 6px 8px;
+  border: 1px solid #c5ccd6;
+  border-radius: 4px;
+  font: inherit;
+}
+
 label {
   display: block;
-  margin-bottom: 20px;
+  margin-bottom: 4px;
   cursor: pointer;
+}
+
+#details {
+  margin-top: 20px;
 }
 
 #details h1 {
