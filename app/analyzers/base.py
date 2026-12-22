@@ -1,5 +1,6 @@
 """The interface every analyzer implements."""
 
+import os
 from abc import ABC, abstractmethod
 from collections.abc import Set
 from pathlib import Path
@@ -19,8 +20,14 @@ class Analyzer(ABC):
         """
 
 
-def file_graph(file: str, language: str, source: bytes, targets: Set[str]) -> dict:
-    """Return the result for a code file that imports the target files."""
+def file_graph(
+    file: str,
+    language: str,
+    source: bytes,
+    targets: Set[str],
+    link_type: str = "import",
+) -> dict:
+    """Return the result for a code file that depends on the target files."""
     node = {
         "id": file,
         "kind": "file",
@@ -28,7 +35,12 @@ def file_graph(file: str, language: str, source: bytes, targets: Set[str]) -> di
         "meta": {"lines": len(source.splitlines())},
     }
     links = [
-        {"from": file, "to": target, "type": "import"}
+        {"from": file, "to": target, "type": link_type}
         for target in sorted(targets - {file})
     ]
     return {"nodes": [node], "links": links}
+
+
+def closeness(first: str, second: str) -> int:
+    """Return how many leading folders two files share."""
+    return len(os.path.commonprefix([first.split("/"), second.split("/")]))
