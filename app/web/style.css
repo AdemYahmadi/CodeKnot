@@ -58,6 +58,11 @@ label {
   cursor: pointer;
 }
 
+#details small {
+  margin-left: 6px;
+  color: #7b8794;
+}
+
 #details button:hover {
   text-decoration: underline;
 }

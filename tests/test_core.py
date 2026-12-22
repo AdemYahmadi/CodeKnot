@@ -159,3 +159,69 @@ def test_c_and_cpp_includes(tmp_path):
         ("include/lib/api.h", "include/lib/types.hpp", "include"),
         ("tests/test.cpp", "include/lib/api.h", "include"),
     }
+
+
+def test_docker_and_yaml(tmp_path):
+    files = {
+        "compose.yml": """
+x-base: &base {env_file: web.env}
+services:
+  web:
+    <<: *base
+    build: ./web
+    depends_on: {db: {condition: service_healthy}}
+    volumes: ["./web/nginx.conf:/etc/nginx.conf:ro", "data:/data"]
+  worker:
+    image: shop/worker
+    build: {context: ., dockerfile: web/worker.Dockerfile}
+    depends_on: [db, unknown]
+  db: {image: "postgres:${TAG:-16}", ports: !reset []}
+""",
+        "web.env": "",
+        "web/nginx.conf": "",
+        "web/package.json": "",
+        "web/start.sh": "",
+        "web/Dockerfile": """
+ARG VERSION=22
+FROM --platform=linux/amd64 node:${VERSION} AS build
+# FROM ignored
+COPY package*.json \\
+     start.sh ./
+COPY . .
+FROM build
+COPY --from=build /app /app
+COPY --from=nginx:latest /etc/nginx /etc/nginx
+""",
+        "web/worker.Dockerfile": 'FROM scratch\nCOPY ["web/start.sh", "/"]\n',
+        ".github/workflows/ci.yml": "name: web\njobs:\n  test:\n    steps:\n"
+        "      - run: sh web/start.sh --fast\n",
+        "chart.yaml": "{{ broken }}: [",
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    graph = build_graph(tmp_path)
+    web, worker, db = (f"service:compose.yml:{name}" for name in ("web", "worker", "db"))
+    assert {tuple(link.values()) for link in graph["links"]} == {
+        ("compose.yml", web, "defines"),
+        ("compose.yml", worker, "defines"),
+        ("compose.yml", db, "defines"),
+        (web, "web/Dockerfile", "built_from"),
+        (web, db, "depends_on"),
+        (web, "web.env", "env_file"),
+        (web, "web/nginx.conf", "mounts"),
+        (worker, "image:shop/worker", "uses_image"),
+        ("image:shop/worker", "web/worker.Dockerfile", "built_from"),
+        (worker, db, "depends_on"),
+        (db, "image:postgres:16", "uses_image"),
+        ("web/Dockerfile", "image:node:22", "uses_image"),
+        ("web/Dockerfile", "image:nginx", "uses_image"),
+        ("web/Dockerfile", "web/package.json", "copies"),
+        ("web/Dockerfile", "web/start.sh", "copies"),
+        ("web/worker.Dockerfile", "web/start.sh", "copies"),
+        (".github/workflows/ci.yml", "web/start.sh", "references"),
+    }
+    kinds = {node["id"]: node["kind"] for node in graph["nodes"]}
+    assert kinds[db] == "service" and kinds["image:nginx"] == "image"
