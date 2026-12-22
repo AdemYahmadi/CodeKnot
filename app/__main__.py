@@ -3,7 +3,6 @@
 import argparse
 from pathlib import Path
 
-from app.core import build_graph
 from app.server import serve
 
 
@@ -15,10 +14,8 @@ def main() -> None:
     if not args.folder.is_dir():
         parser.error(f"not a folder: {args.folder}")
 
-    graph = build_graph(args.folder)
-    print(f"{len(graph['nodes'])} nodes, {len(graph['links'])} links")
     try:
-        serve(graph, args.port)
+        serve(args.folder, args.port)
     except OSError as error:
         parser.error(f"cannot use port {args.port}, try --port: {error}")
 

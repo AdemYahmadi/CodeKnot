@@ -4,10 +4,11 @@ const byId = (id) => document.getElementById(id);
 const details = byId("details");
 
 // The only place that fetches data, so the desktop app can replace it later.
-async function loadGraph() {
-  const response = await fetch("graph.json");
-  if (!response.ok) throw new Error(`Server answered ${response.status}`);
-  return response.json();
+async function load(name) {
+  const response = await fetch(name);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
 }
 
 function drawGraph(graph) {
@@ -27,6 +28,9 @@ function drawGraph(graph) {
   const nodes = cy.nodes();
   const unconnected = nodes.filter((node) => node.degree() === 0);
   const hideUnconnected = byId("hide-unconnected");
+  const onlyChanges = byId("only-changes");
+  const changedLinks = cy.edges("[change]");
+  const changes = nodes.filter((node) => node.data("node").change).union(changedLinks.connectedNodes());
   const groupByFolder = byId("group-by-folder");
   const search = byId("search");
   const focusChoices = {
@@ -40,6 +44,7 @@ function drawGraph(graph) {
 
   const update = () => {
     let hidden = hideUnconnected.checked ? unconnected : cy.collection();
+    if (onlyChanges.checked) hidden = hidden.union(nodes.not(changes)).not(changes);
     if (focus !== "all") {
       hidden = nodes.not(selected).not(focusChoices[focus].find(selected));
     }
@@ -86,7 +91,7 @@ function drawGraph(graph) {
     search.value = "";
     selected = node;
     if (node.hasClass("hidden")) {
-      if (focus === "all") hideUnconnected.checked = false;
+      if (focus === "all") hideUnconnected.checked = onlyChanges.checked = false;
       update();
     }
     // Everything in the "affected" view belongs to the answer.
@@ -115,12 +120,15 @@ function drawGraph(graph) {
     byId("graph").style.cursor = "";
     highlight(resting);
   });
-  hideUnconnected.addEventListener("change", () => {
-    focus = "all";
-    clear();
-    update();
-  });
+  for (const toggle of [hideUnconnected, onlyChanges]) {
+    toggle.addEventListener("change", () => {
+      focus = "all";
+      clear();
+      update();
+    });
+  }
   groupByFolder.addEventListener("change", () => {
+    sessionStorage.setItem("folders", groupByFolder.checked ? "on" : "");
     setFolders(cy, nodes, groupByFolder.checked);
     update();
   });
@@ -170,9 +178,13 @@ function drawGraph(graph) {
   byId("expand").addEventListener("click", () => setCollapsed(false));
 
   byId("unconnected-count").textContent = unconnected.length;
+  byId("only-changes-row").hidden = !graph.compare;
+  // Browsers may keep the switches on after a reload.
+  if (!graph.compare) onlyChanges.checked = false;
   showLegend(nodes);
   clear();
-  // Browsers may keep the switches on after a reload.
+  // Choosing other versions loads the page again.
+  groupByFolder.checked = Boolean(sessionStorage.getItem("folders"));
   setFolders(cy, nodes, groupByFolder.checked);
   update();
 }
@@ -194,6 +206,10 @@ function showOverview(graph, nodes, open) {
     );
     return;
   }
+  if (graph.compare) {
+    showDetails(...comparison(graph, nodes, open));
+    return;
+  }
   const users = (node) => node.incomers("node").length;
   const top = nodes.filter((node) => users(node) > 1).sort((a, b) => users(b) - users(a));
   showDetails(
@@ -202,6 +218,39 @@ function showOverview(graph, nodes, open) {
     ...(top.length ? [heading("Most used")] : []),
     ...top.slice(0, 10).map((node) => item(node, users(node), open)),
   );
+}
+
+const CHANGES = { added: "A", changed: "M", removed: "D" };
+
+function comparison({ links, compare }, nodes, open) {
+  const changed = nodes.filter((node) => node.data("node").change).sort((a, b) => a.id().localeCompare(b.id()));
+  const chips = element("div", "", "chips");
+  for (const change of Object.keys(CHANGES)) {
+    const chip = element("span", ` ${change}`, `chip ${change}`);
+    chip.prepend(element("b", changed.filter(`.${change}`).length));
+    chips.append(chip);
+  }
+  const count = (change) => links.filter((link) => link.change === change).length;
+  const shown = changed.slice(0, 300);
+  const note = element("p", "Base is newer than Compare. ", "notice");
+  const swap = element("button", "Swap", "link");
+  swap.addEventListener("click", () => byId("swap-versions").click());
+  note.append(swap);
+  return [
+    ...(compare.reversed ? [note] : []),
+    chips,
+    element("p", `Links: ${count("added")} added, ${count("removed")} removed`),
+    ...(changed.length ? [heading("Files", "", changed.length)] : [element("p", "No file is different.")]),
+    ...shown.map((node) => {
+      const { change, untracked } = node.data("node");
+      const button = item(node, untracked ? "untracked" : "", open);
+      const badge = element("span", CHANGES[change], `badge ${change}`);
+      badge.title = change;
+      button.append(badge);
+      return button;
+    }),
+    ...(changed.length > shown.length ? [element("p", "Search to find the other files.")] : []),
+  ];
 }
 
 function showMatches(matches, open) {
@@ -217,6 +266,8 @@ function showMatches(matches, open) {
 function showNode(node, { open, focus, focusChoices, setFocus }) {
   const { kind, language, meta } = node.data("node");
   const facts = [language || kind];
+  if (node.data("node").change) facts.push(node.data("node").change);
+  if (node.data("node").untracked) facts.push("untracked");
   if (meta.lines !== undefined) facts.push(`${meta.lines} lines`);
   const others = Object.entries(meta).filter(([key]) => key !== "name" && key !== "lines");
 
@@ -242,7 +293,8 @@ function showNode(node, { open, focus, focusChoices, setFocus }) {
 
 function linkList(title, direction, edges, otherEnd, open) {
   const items = edges.map((edge) =>
-    item(otherEnd(edge), edge.data("type").replaceAll("_", " "), open));
+    item(otherEnd(edge), [edge.data("type").replaceAll("_", " "), edge.data("change")]
+      .filter(Boolean).join(", "), open));
   return [
     heading(title, direction, edges.length),
     ...(items.length ? items : [element("p", "Nothing found")]),
@@ -288,12 +340,12 @@ function showLegend(nodes) {
     if (!names.has(color)) names.set(color, new Set());
     names.get(color).add(name);
   });
-  const last = ["config", "service", "image", "other"];
+  const last = ["config", "service", "image", "other", "changed", "added", "removed", "unchanged"];
   const colors = [...names.keys()].sort((a, b) =>
     last.indexOf(a) - last.indexOf(b) || a.localeCompare(b));
   byId("legend-entries").replaceChildren(...colors.map((color) => {
     const entry = element("div", "");
-    const ring = element("i", "", "ring");
+    const ring = element("i", "", `ring ${color}`);
     ring.style.setProperty("--color", `var(--${color})`);
     entry.append(ring, [...names.get(color)].join(", "));
     return entry;
@@ -313,13 +365,21 @@ function element(tag, text, className = "") {
   return result;
 }
 
-// Text is measured and drawn on a canvas, which does not wait for the font.
-Promise.all([loadGraph(), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
-  .then(([graph]) => drawGraph(graph))
-  .catch((error) => {
-    showDetails(
-      element("h1", "The graph could not be loaded"),
-      element("p", "Check that CodeKnot is still running in the terminal, then reload this page."),
-      element("p", error.message),
-    );
-  });
+// Waits for versions.js.
+document.addEventListener("DOMContentLoaded", () => {
+  startVersions();
+  showDetails(element("p", "Reading the project…"));
+  // Text is measured and drawn on a canvas, which does not wait for the font.
+  Promise.all([load(`graph.json${location.search}`), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
+    .then(([graph]) => {
+      drawGraph(graph);
+      if (graph.compare) showVersions(graph.compare);
+    })
+    .catch((error) => {
+      showDetails(
+        element("h1", "The graph could not be loaded"),
+        element("p", error.message),
+        element("p", "Check that CodeKnot is still running in the terminal, then reload this page."),
+      );
+    });
+});

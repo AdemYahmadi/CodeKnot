@@ -24,6 +24,10 @@ python -m pytest
 Pass any other project folder to see its graph. Use `--port` if port 8000 is
 taken. Stop with Ctrl+C.
 
+Reload the page to read the files again. In a git repository, choose two
+branches or commits under "Compare versions" to see what changed. The project itself is not
+touched. A renamed file counts as removed and added.
+
 File icons come from [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme)
 (MIT) and are part of this repository, in `app/web/vendor/material-icon-theme`.
 
@@ -34,11 +38,11 @@ File icons come from [material-icon-theme](https://github.com/material-extension
 - [x] 3. YAML, Dockerfile and Docker Compose
 - [x] 4. Folder grouping, search and focus on one file
 - [x] Redesign of the web page
-- [ ] 5. Compare two branches or commits
+- [x] 5. Compare two branches or commits
 - [ ] 6. History slider
 - [ ] 7. Desktop app
 - [ ] 8. More languages and file types
 
 ## Next step
 
-Step 5: compare two branches or commits and show what changed in the graph.
+Step 6: history slider that shows the graph at earlier commits.

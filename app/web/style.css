@@ -35,6 +35,10 @@
   --service: #3ddc97;
   --image: #b68cff;
   --other: #6d6d7a;
+  --added: #3ddc97;
+  --changed: #ffb454;
+  --removed: #ff5c5c;
+  --unchanged: #4a4a57;
 }
 
 :root[data-theme="light"] {
@@ -61,6 +65,10 @@
   --service: #178f5c;
   --image: #7d4fd6;
   --other: #8d8d9b;
+  --added: #178f5c;
+  --changed: #b87413;
+  --removed: #cf3030;
+  --unchanged: #c2c2cc;
 }
 
 * {
@@ -192,7 +200,7 @@ header {
   color: var(--secondary);
 }
 
-#search {
+.search input {
   width: 100%;
   height: 32px;
   padding: 0 8px 0 32px;
@@ -202,11 +210,11 @@ header {
   outline: none;
 }
 
-#search:focus {
+.search input:focus {
   border-color: var(--accent);
 }
 
-#search::placeholder {
+.search input::placeholder {
   color: var(--faint);
   opacity: 1;
 }
@@ -216,6 +224,188 @@ header {
   height: 28px;
   align-items: center;
   cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#compare {
+  margin-top: 12px;
+}
+
+.compare-title {
+  display: flex;
+  height: 24px;
+  margin-bottom: 4px;
+  align-items: center;
+  gap: 4px;
+}
+
+#swap-versions {
+  margin-left: auto;
+}
+
+.icon-button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.version {
+  display: grid;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+  text-align: left;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.version:hover {
+  background: var(--hover);
+}
+
+.version[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+.side,
+.hash,
+.message,
+.date,
+.files,
+.version-option .note {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.hash {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.version .name,
+.message,
+.version-option .name,
+.version-option .note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.version .name {
+  grid-column: 1 / -1;
+}
+
+.message {
+  padding-right: 8px;
+}
+
+.message:empty {
+  display: none;
+}
+
+.files {
+  display: flex;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.files span {
+  color: var(--change);
+}
+
+#picker {
+  position: fixed;
+  z-index: 1;
+  display: flex;
+  width: min(440px, calc(100vw - 16px));
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+}
+
+#picker .search {
+  margin: 8px;
+}
+
+/* Headings and rows have the same height, and the list shows a whole number of
+   them. Together with snapping, no row is ever cut off. */
+#picker-list {
+  --row: 44px;
+  max-height: calc(var(--row) * 9);
+  margin: 0 4px 8px 8px;
+  padding-right: 4px;
+  overflow-y: auto;
+  scroll-padding-top: var(--row);
+  scroll-snap-type: y mandatory;
+}
+
+@media (max-height: 480px) {
+  #picker-list {
+    max-height: calc(var(--row) * 4);
+  }
+}
+
+#picker-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+#picker-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--control);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  #picker-list {
+    scrollbar-color: var(--control) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+#picker-list h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  height: var(--row);
+  margin: 0;
+  padding: 18px 8px 0;
+  background: var(--sidebar);
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#picker-list p {
+  padding: 8px;
+  color: var(--secondary);
+}
+
+.version-option {
+  display: grid;
+  height: var(--row);
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  column-gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  scroll-snap-align: start;
+}
+
+.version-option:hover {
+  background: var(--hover);
+}
+
+.version-option.current {
+  background: var(--control);
+}
+
+.version-option[aria-selected="true"] .name {
+  font-weight: 600;
 }
 
 .toggle input {
@@ -313,7 +503,7 @@ header {
   align-items: center;
   border-radius: 4px;
   text-align: left;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
 }
 
 .item:hover {
@@ -329,6 +519,60 @@ header {
 .item .note {
   margin-left: 8px;
   color: var(--secondary);
+}
+
+#details .notice {
+  margin-bottom: 12px;
+}
+
+.link {
+  color: var(--accent);
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.chips {
+  display: flex;
+  margin-bottom: 12px;
+  gap: 6px;
+}
+
+.chip {
+  padding: 2px 8px;
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--secondary);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.chip b,
+.badge {
+  color: var(--change);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  width: 20px;
+  margin-left: 8px;
+  text-align: center;
+}
+
+.added {
+  --change: var(--added);
+}
+
+.changed {
+  --change: var(--changed);
+}
+
+.removed {
+  --change: var(--removed);
 }
 
 .marker {
@@ -413,6 +657,10 @@ main {
   flex: none;
   border: 2px solid var(--color);
   border-radius: 50%;
+}
+
+.ring.removed {
+  border-style: dashed;
 }
 
 .zoom {

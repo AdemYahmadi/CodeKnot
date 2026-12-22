@@ -38,6 +38,29 @@
         <span class="count" id="unconnected-count"></span>
         <input type="checkbox" id="hide-unconnected">
       </label>
+      <section id="compare" aria-label="Compare versions" hidden>
+        <div class="compare-title">
+          Compare versions
+          <button class="icon-button" id="swap-versions" aria-label="Swap versions" title="Swap versions" hidden>
+            <svg viewBox="0 0 16 16"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5"/></svg>
+          </button>
+          <button class="icon-button" id="close-compare" aria-label="Close comparison" title="Close comparison" hidden>
+            <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+          </button>
+        </div>
+        <button class="version" id="old-version" aria-haspopup="dialog" aria-expanded="false">
+          <span class="side">Base</span><span class="hash"></span>
+          <span class="name"></span><span class="message"></span><span class="date"></span>
+        </button>
+        <button class="version" id="new-version" aria-haspopup="dialog" aria-expanded="false">
+          <span class="side">Compare</span><span class="hash"></span>
+          <span class="name"></span><span class="message"></span><span class="date"></span>
+        </button>
+        <label class="toggle" id="only-changes-row" hidden>
+          Only changes
+          <input type="checkbox" id="only-changes">
+        </label>
+      </section>
     </div>
     <div id="details"></div>
   </aside>
@@ -65,9 +88,18 @@
       </button>
     </div>
   </main>
+  <div id="picker" role="dialog" hidden>
+    <label class="search">
+      <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input type="text" id="picker-search" placeholder="Search name, message or hash" aria-label="Search name, message or hash"
+        role="combobox" aria-expanded="true" aria-controls="picker-list" autocomplete="off" spellcheck="false">
+    </label>
+    <div id="picker-list" role="listbox" aria-label="Versions"></div>
+  </div>
   <script src="vendor/cytoscape.min.js"></script>
   <script src="vendor/material-icon-theme/mapping.js"></script>
   <script src="graph.js"></script>
   <script src="app.js"></script>
+  <script src="versions.js"></script>
 </body>
 </html>
