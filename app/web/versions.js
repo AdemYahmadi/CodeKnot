@@ -53,14 +53,16 @@ function showVersions(details) {
     const version = versions[side];
     const { id, title, date } = versionDetails[side] || {};
     const isCommit = /^[0-9a-f]{40}$/.test(version);
-    const none = side === "old" ? "Choose a version" : CURRENT_FILES.title;
-    const name = (isCommit ? title || shortId(version) : version) || none;
+    const name = isCommit ? "" : version || (side === "new" ? CURRENT_FILES.title : "");
+    const note = side === "new" ? CURRENT_FILES.note : "Choose a version";
+    const message = version ? title || "" : note;
     button.querySelector(".name").textContent = name;
-    button.querySelector(".hash").textContent = id ? shortId(id) : "";
-    button.querySelector(".message").textContent = isCommit ? "" : title || "";
+    button.querySelector(".hash").textContent = version ? shortId(id || (isCommit ? version : "")) : "";
+    button.querySelector(".message").textContent = message;
     button.querySelector(".date").textContent = date || "";
-    button.title = name;
+    button.title = [name, message].filter(Boolean).join("\n");
   }
+  byId("base-newer").hidden = !versionDetails.reversed;
   byId("only-changes").disabled = !versions.old;
   // The older side of a comparison is always a branch or commit.
   byId("swap-versions").disabled = !versions.old || !versions.new;
@@ -223,6 +225,7 @@ byId("close-compare").addEventListener("click", () => {
   if (versions.old) compareVersions("", "");
   else setMode("graph");
 });
+byId("swap-newer").addEventListener("click", () => byId("swap-versions").click());
 byId("show-graph").addEventListener("click", () => setMode("graph"));
 byId("show-compare").addEventListener("click", () => page.dataset.mode === "compare" || setMode("compare"));
 

@@ -21,8 +21,8 @@
     <button class="icon-button" id="show-compare" aria-label="Compare" data-tip="right">
       <svg viewBox="0 0 16 16"><circle cx="4" cy="4" r="1.8"/><circle cx="4" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><path d="M4 5.8v4.4M12 10.2V6.5A2.5 2.5 0 0 0 9.5 4H7.5M9.2 2 7.2 4l2 2"/></svg>
     </button>
-    <button class="icon-button" id="show-views" aria-label="Views" aria-expanded="false" data-tip="right">
-      <svg viewBox="0 0 16 16"><path d="M2.5 5H8M12 5h1.5M2.5 11H4M8 11h5.5"/><circle cx="10" cy="5" r="1.8"/><circle cx="6" cy="11" r="1.8"/></svg>
+    <button class="icon-button" id="show-legend" aria-label="Legend" aria-expanded="false" data-tip="right">
+      <svg viewBox="0 0 16 16"><circle cx="4" cy="4.5" r="1.8"/><circle cx="4" cy="11.5" r="1.8"/><path d="M8.5 4.5h5M8.5 11.5h5"/></svg>
     </button>
   </nav>
   <div id="page">
@@ -45,20 +45,21 @@
     </header>
     <section id="compare" aria-label="Compare versions">
       <button class="version" id="old-version" aria-haspopup="dialog" aria-expanded="false">
-        <span class="side">Base</span><span class="name"></span><span class="hash"></span>
-        <span class="message"></span><span class="date"></span>
+        <span class="line"><span class="side">Base</span><span class="name"></span><span class="hash"></span></span>
+        <span class="line"><span class="message"></span><span class="date"></span></span>
       </button>
       <button class="icon-button" id="swap-versions" aria-label="Swap versions" data-tip="below">
         <svg viewBox="0 0 16 16"><path d="M3 5h10M10.5 2.5 13 5l-2.5 2.5M13 11H3M5.5 8.5 3 11l2.5 2.5"/></svg>
       </button>
       <button class="version" id="new-version" aria-haspopup="dialog" aria-expanded="false">
-        <span class="side">Compare</span><span class="name"></span><span class="hash"></span>
-        <span class="message"></span><span class="date"></span>
+        <span class="line"><span class="side">Compare</span><span class="name"></span><span class="hash"></span></span>
+        <span class="line"><span class="message"></span><span class="date"></span></span>
       </button>
       <label class="toggle" id="only-changes-row">
         Only changes
         <input type="checkbox" class="switch" id="only-changes">
       </label>
+      <p id="base-newer" hidden>Base is newer than Compare · <button class="link" id="swap-newer">Swap</button></p>
       <button class="icon-button" id="close-compare" aria-label="Close comparison" data-tip="left">
         <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>
       </button>
@@ -67,14 +68,9 @@
       <main>
         <div id="graph"></div>
         <div id="message"></div>
-        <section class="panel" id="views" aria-label="Views" hidden>
+        <section class="popover" id="legend" aria-label="Legend" hidden>
           <h2>Ring colors</h2>
-          <div id="legend"></div>
-          <h2>Display</h2>
-          <label class="toggle" for="group-by-folder">Group by folder <i class="switch"></i></label>
-          <label class="toggle" for="hide-unconnected">
-            Hide unconnected <span class="count" id="unconnected-count"></span> <i class="switch"></i>
-          </label>
+          <div id="legend-entries"></div>
         </section>
         <div class="panel tools">
           <label class="icon-button" data-tip="above" aria-label="Group by folder">

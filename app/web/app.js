@@ -212,7 +212,7 @@ function drawGraph(graph) {
   });
 
   byId("project-size").textContent = `${graph.nodes.length} nodes, ${graph.links.length} links`;
-  byId("unconnected-count").textContent = unconnected.length;
+  hideUnconnected.parentElement.setAttribute("aria-label", `Hide unconnected (${unconnected.length})`);
   // Browsers may keep the switches on after a reload.
   if (!graph.compare) onlyChanges.checked = false;
   showLegend(nodes);
@@ -240,7 +240,7 @@ function showMessage(...content) {
 
 const CHANGES = { added: "A", changed: "M", removed: "D" };
 
-function comparison({ links, compare }, nodes, open) {
+function comparison({ links }, nodes, open) {
   const changed = nodes.filter((node) => node.data("node").change).sort((a, b) => a.id().localeCompare(b.id()));
   const chips = element("div", "", "chips");
   for (const change of Object.keys(CHANGES)) {
@@ -250,12 +250,7 @@ function comparison({ links, compare }, nodes, open) {
   }
   const count = (change) => links.filter((link) => link.change === change).length;
   const shown = changed.slice(0, 300);
-  const note = element("p", "Base is newer than Compare. ", "notice");
-  const swap = element("button", "Swap", "link");
-  swap.addEventListener("click", () => byId("swap-versions").click());
-  note.append(swap);
   return [
-    ...(compare.reversed ? [note] : []),
     chips,
     element("p", `Links: ${count("added")} added, ${count("removed")} removed`),
     ...(changed.length ? [heading("Files", "", changed.length)] : [element("p", "No file is different.")]),
@@ -368,7 +363,7 @@ function showLegend(nodes) {
   const last = ["config", "service", "image", "other", "changed", "added", "removed", "unchanged"];
   const colors = [...names.keys()].sort((a, b) =>
     last.indexOf(a) - last.indexOf(b) || a.localeCompare(b));
-  byId("legend").replaceChildren(...colors.map((color) => {
+  byId("legend-entries").replaceChildren(...colors.map((color) => {
     const entry = element("div", "");
     const ring = element("i", "", `ring ${color}`);
     ring.style.setProperty("--color", `var(--${color})`);
@@ -384,27 +379,36 @@ function element(tag, text, className = "") {
   return result;
 }
 
-function startViews() {
+function startLegend() {
+  const legend = byId("legend");
+  const button = byId("show-legend");
   const show = (isOpen) => {
-    byId("views").hidden = !isOpen;
-    byId("show-views").setAttribute("aria-expanded", isOpen);
-    localStorage.setItem("views", isOpen ? "open" : "");
+    legend.hidden = !isOpen;
+    button.setAttribute("aria-expanded", isOpen);
   };
-  byId("show-views").addEventListener("click", () => show(byId("views").hidden));
-  show(Boolean(localStorage.getItem("views")));
-  byId("search-key").textContent = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
+  button.addEventListener("click", () => show(legend.hidden));
+  // Both listen before the graph does, so that Escape closes only the legend.
+  document.addEventListener("pointerdown", ({ target }) => {
+    if (!legend.contains(target) && !button.contains(target)) show(false);
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || legend.hidden) return;
+    event.stopPropagation();
+    show(false);
+  }, true);
 }
 
 // Waits for versions.js.
 document.addEventListener("DOMContentLoaded", () => {
   startVersions();
-  startViews();
+  startLegend();
+  byId("search-key").textContent = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
   showMessage(element("p", "Reading the project…"));
   // Text is measured and drawn on a canvas, which does not wait for the font.
   Promise.all([load(`graph.json${location.search}`), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
     .then(([graph]) => {
-      byId("project-name").textContent = graph.project;
-      document.title = `${graph.project} - CodeKnot`;
+      if (!graph.project) throw new Error("CodeKnot was updated. Stop it with Ctrl+C and start it again.");
+      byId("project-name").textContent = byId("project-name").title = document.title = graph.project;
       showMessage(...(graph.nodes.length ? [] : [
         element("h1", "This folder is empty"),
         element("p", "Start CodeKnot with a folder that contains your project."),
