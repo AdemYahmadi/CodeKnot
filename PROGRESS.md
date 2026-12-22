@@ -29,7 +29,7 @@ taken. Stop with Ctrl+C.
 - [x] 1. Python analyzer and clickable graph
 - [x] 2. JavaScript, Java, C and C++
 - [x] 3. YAML, Dockerfile and Docker Compose
-- [ ] 4. Folder grouping, search and focus on one file
+- [x] 4. Folder grouping, search and focus on one file
 - [ ] 5. Compare two branches or commits
 - [ ] 6. History slider
 - [ ] 7. Desktop app
@@ -37,4 +37,4 @@ taken. Stop with Ctrl+C.
 
 ## Next step
 
-Step 4: group nodes by folder, add search and focus on one file.
+Step 5: compare two branches or commits and show what changed in the graph.
