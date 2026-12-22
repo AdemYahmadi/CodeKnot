@@ -24,12 +24,16 @@ python -m pytest
 Pass any other project folder to see its graph. Use `--port` if port 8000 is
 taken. Stop with Ctrl+C.
 
+File icons come from [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme)
+(MIT) and are part of this repository, in `app/web/vendor/material-icon-theme`.
+
 ## Roadmap
 
 - [x] 1. Python analyzer and clickable graph
 - [x] 2. JavaScript, Java, C and C++
 - [x] 3. YAML, Dockerfile and Docker Compose
 - [x] 4. Folder grouping, search and focus on one file
+- [x] Redesign of the web page
 - [ ] 5. Compare two branches or commits
 - [ ] 6. History slider
 - [ ] 7. Desktop app

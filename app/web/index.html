@@ -4,24 +4,70 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CodeKnot</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9a9a' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M18.9 14.1L19.7 13.3L20.4 12.5L20.9 11.7L21.3 10.8L21.4 9.9L21.4 9.1L21.2 8.3L20.9 7.6L20.4 7.0L19.7 6.5L18.9 6.1L18.1 5.9L17.1 5.8L16.1 5.9L15.0 6.1L13.9 6.5L12.9 7.1L11.9 7.8L10.9 8.7L10.1 9.6L9.3 10.7L8.6 11.9L8.3 12.5M7.5 18.3L7.8 19.4L8.1 20.4L8.6 21.2L9.2 22.0L9.9 22.6L10.6 23.0L11.4 23.2L12.2 23.2L13.0 23.1L13.7 22.8L14.4 22.3L15.1 21.7L15.6 20.9L16.1 19.9L16.4 18.9L16.5 17.8L16.6 16.6L16.5 15.3L16.2 14.1L15.8 12.9L15.2 11.7L14.6 10.5L14.2 9.9M9.6 6.3L8.5 6.0L7.5 5.8L6.5 5.8L5.5 5.9L4.7 6.2L4.0 6.7L3.4 7.2L3.0 7.9L2.7 8.6L2.6 9.4L2.6 10.3L2.9 11.2L3.3 12.0L3.9 12.9L4.6 13.7L5.5 14.4L6.5 15.0L7.7 15.5L8.9 15.9L10.1 16.2L11.5 16.3L12.8 16.3L13.5 16.3'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <script>
+    // Runs before the page is drawn, so that it does not flash or jump.
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+    document.documentElement.classList.toggle("collapsed", localStorage.getItem("sidebar") === "collapsed");
+  </script>
 </head>
 <body>
-  <main id="graph"></main>
-  <aside>
-    <input type="search" id="search" placeholder="Search files" aria-label="Search files">
-    <label>
-      <input type="checkbox" id="group-by-folder">
-      Group by folder
-    </label>
-    <label>
-      <input type="checkbox" id="hide-unconnected">
-      Hide unconnected files (<span id="unconnected-count">0</span>)
-    </label>
+  <aside id="sidebar">
+    <header>
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 14.1L19.7 13.3L20.4 12.5L20.9 11.7L21.3 10.8L21.4 9.9L21.4 9.1L21.2 8.3L20.9 7.6L20.4 7.0L19.7 6.5L18.9 6.1L18.1 5.9L17.1 5.8L16.1 5.9L15.0 6.1L13.9 6.5L12.9 7.1L11.9 7.8L10.9 8.7L10.1 9.6L9.3 10.7L8.6 11.9L8.3 12.5M7.5 18.3L7.8 19.4L8.1 20.4L8.6 21.2L9.2 22.0L9.9 22.6L10.6 23.0L11.4 23.2L12.2 23.2L13.0 23.1L13.7 22.8L14.4 22.3L15.1 21.7L15.6 20.9L16.1 19.9L16.4 18.9L16.5 17.8L16.6 16.6L16.5 15.3L16.2 14.1L15.8 12.9L15.2 11.7L14.6 10.5L14.2 9.9M9.6 6.3L8.5 6.0L7.5 5.8L6.5 5.8L5.5 5.9L4.7 6.2L4.0 6.7L3.4 7.2L3.0 7.9L2.7 8.6L2.6 9.4L2.6 10.3L2.9 11.2L3.3 12.0L3.9 12.9L4.6 13.7L5.5 14.4L6.5 15.0L7.7 15.5L8.9 15.9L10.1 16.2L11.5 16.3L12.8 16.3L13.5 16.3"/></svg>
+      CodeKnot
+      <button class="icon-button" id="theme" aria-label="Switch between dark and light" title="Switch between dark and light">
+        <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11M8 5l4-1M8 8h5.5M8 11l4 1"/></svg>
+      </button>
+      <button class="icon-button" id="collapse" aria-label="Hide sidebar" title="Hide sidebar">
+        <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg>
+      </button>
+    </header>
+    <div class="controls">
+      <label class="search">
+        <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+        <input type="search" id="search" placeholder="Find a file" aria-label="Find a file" title="Press / to search">
+      </label>
+      <label class="toggle">
+        Group by folder
+        <input type="checkbox" id="group-by-folder">
+      </label>
+      <label class="toggle">
+        Hide unconnected
+        <span class="count" id="unconnected-count"></span>
+        <input type="checkbox" id="hide-unconnected">
+      </label>
+    </div>
     <div id="details"></div>
   </aside>
+  <main>
+    <div id="graph"></div>
+    <button class="icon-button" id="expand" aria-label="Show sidebar" title="Show sidebar">
+      <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg>
+    </button>
+    <details class="panel" id="legend">
+      <summary>
+        <svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>
+        Ring colors
+      </summary>
+      <div id="legend-entries"></div>
+    </details>
+    <div class="panel zoom">
+      <button class="icon-button" id="zoom-out" aria-label="Zoom out" title="Zoom out">
+        <svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg>
+      </button>
+      <button class="icon-button" id="zoom-in" aria-label="Zoom in" title="Zoom in">
+        <svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>
+      </button>
+      <button class="icon-button" id="zoom-fit" aria-label="Show whole graph" title="Show whole graph">
+        <svg viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg>
+      </button>
+    </div>
+  </main>
   <script src="vendor/cytoscape.min.js"></script>
+  <script src="vendor/material-icon-theme/mapping.js"></script>
+  <script src="graph.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

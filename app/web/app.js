@@ -1,24 +1,7 @@
-// Loads the graph JSON and draws it with Cytoscape.js.
+// Loads the graph and connects it with the side panel.
 
-const COLORS = ["#2f6fd0", "#d9822b", "#2b9a66", "#8e4ec6", "#c93c5a", "#1797a6"];
-const UNKNOWN_COLOR = "#9aa5b1";
-// Files are circles, every other kind gets the next shape.
-const SHAPES = ["round-rectangle", "diamond", "hexagon", "triangle"];
-
-const LAYOUT = {
-  name: "cose",
-  animate: false,
-  nodeDimensionsIncludeLabels: true,
-  nodeRepulsion: () => 20000,
-  idealEdgeLength: () => 70,
-  componentSpacing: 110,
-  padding: 40,
-};
-
-// The layout gets slow with many nodes, so large projects start grouped by folder.
-const LARGE_PROJECT = 500;
-
-const details = document.getElementById("details");
+const byId = (id) => document.getElementById(id);
+const details = byId("details");
 
 // The only place that fetches data, so the desktop app can replace it later.
 async function loadGraph() {
@@ -29,385 +12,313 @@ async function loadGraph() {
 
 function drawGraph(graph) {
   const cy = cytoscape({
-    container: document.getElementById("graph"),
+    container: byId("graph"),
     elements: toElements(graph),
     layout: { name: "preset" },
+    minZoom: 0.05,
     maxZoom: 3,
-    style: [
-      {
-        selector: "node[shape]",
-        style: {
-          label: "data(label)",
-          shape: "data(shape)",
-          "background-color": "data(color)",
-          color: "#1f2933",
-          "font-size": 12,
-          "text-valign": "bottom",
-          "text-margin-y": 5,
-          width: 26,
-          height: 26,
-        },
-      },
-      {
-        selector: ".folder",
-        style: {
-          label: "data(label)",
-          shape: "round-rectangle",
-          "background-color": "#e4e8ee",
-          "background-opacity": 0.6,
-          "border-width": 1,
-          "border-color": "#c5ccd6",
-          color: "#52606d",
-          "font-size": 13,
-          "text-valign": "top",
-          padding: 16,
-        },
-      },
-      {
-        selector: "edge",
-        style: {
-          width: 1.5,
-          "line-color": "#b3bcc8",
-          "target-arrow-color": "#b3bcc8",
-          "target-arrow-shape": "triangle",
-          "curve-style": "bezier",
-        },
-      },
-      {
-        selector: ".curved",
-        style: {
-          "curve-style": "unbundled-bezier",
-          "control-point-distances": "data(curve)",
-          "control-point-weights": 0.5,
-        },
-      },
-      { selector: ".hidden", style: { display: "none" } },
-      { selector: ".faded", style: { opacity: 0.15 } },
-      { selector: ".selected", style: { "border-width": 4, "border-color": "#1f2933" } },
-    ],
+    style: [],
   });
+  cy.style(graphStyle(cy));
+  followZoom(cy);
+  drawSharply(cy);
 
   const nodes = cy.nodes();
   const unconnected = nodes.filter((node) => node.degree() === 0);
-  const hideUnconnected = document.getElementById("hide-unconnected");
-  const groupByFolder = document.getElementById("group-by-folder");
-  const search = document.getElementById("search");
-  // While set, only this node and the nodes that find() returns are visible.
-  let focus = null;
+  const hideUnconnected = byId("hide-unconnected");
+  const groupByFolder = byId("group-by-folder");
+  const search = byId("search");
+  const focusChoices = {
+    all: { label: "All", title: "Show all files" },
+    direct: { label: "Direct", title: "Only direct links", find: (node) => node.neighborhood() },
+    affected: { label: "Affected", title: "Everything a change may affect", find: (node) => node.predecessors() },
+  };
+  // Unless this is "all", only the selected node and what find() returns are visible.
+  let focus = "all";
+  let selected = null;
 
-  const arrange = () => {
+  const update = () => {
     let hidden = hideUnconnected.checked ? unconnected : cy.collection();
-    if (focus) hidden = nodes.not(focus.node).not(focus.find(focus.node));
+    if (focus !== "all") {
+      hidden = nodes.not(selected).not(focusChoices[focus].find(selected));
+    }
     nodes.removeClass("hidden");
     hidden.addClass("hidden");
     // Folders without visible files would stay behind as empty boxes.
     cy.nodes(".folder").forEach((folder) => {
       folder.toggleClass("hidden", folder.children().not(".hidden").empty());
     });
-    if (groupByFolder.checked) arrangeFolders(cy);
-    else {
-      const visible = cy.elements(":visible");
-      const numIter = visible.nodes().length > LARGE_PROJECT ? 100 : 1000;
-      visible.layout({ ...LAYOUT, numIter }).run();
-    }
+    arrange(cy, groupByFolder.checked);
   };
 
+  // What is highlighted while the pointer is not on a node.
+  let resting = { active: null, shown: null };
+  const highlight = ({ active, shown }) => {
+    cy.batch(() => {
+      cy.elements().removeClass("faded near legible active lit");
+      if (shown) {
+        cy.elements().not(".folder").not(shown).addClass("faded");
+        // Too many large names would cover each other.
+        shown.nodes().addClass(shown.nodes().length > 24 ? "near" : "near legible");
+      }
+      if (active) {
+        active.addClass("active");
+        active.connectedEdges().addClass("lit");
+      }
+    });
+  };
+  const rest = (active, shown) => {
+    resting = { active, shown };
+    highlight(resting);
+  };
   const clear = () => {
     search.value = "";
-    cy.elements().removeClass("faded selected");
-    showSummary(graph, focus && leaveFocus);
+    selected = null;
+    if (focus !== "all") {
+      focus = "all";
+      update();
+    }
+    rest(null, null);
+    showOverview(graph, nodes, open);
   };
   const select = (node) => {
     search.value = "";
+    selected = node;
     if (node.hasClass("hidden")) {
-      if (focus) focus.node = node;
-      else hideUnconnected.checked = false;
-      arrange();
+      if (focus === "all") hideUnconnected.checked = false;
+      update();
     }
-    const shown = node.closedNeighborhood();
-    cy.elements().not(".folder").removeClass("selected").addClass("faded");
-    shown.removeClass("faded");
-    node.addClass("selected");
-    showNode(node, select, { setFocus, leaveFocus: focus && leaveFocus });
+    // Everything in the "affected" view belongs to the answer.
+    rest(node, focus === "affected" ? cy.elements() : node.closedNeighborhood());
+    showNode(node, { open, focus, focusChoices, setFocus });
   };
-  const setFocus = (node, find) => {
-    focus = { node, find };
-    arrange();
+  const setFocus = (choice) => {
+    focus = choice;
+    update();
+    select(selected);
+  };
+  const open = (node) => {
     select(node);
-  };
-  const leaveFocus = () => {
-    focus = null;
-    arrange();
-    clear();
+    cy.animate({ center: { eles: node }, duration: 250 });
   };
 
   cy.on("tap", (event) => {
     if (event.target === cy || event.target.hasClass("folder")) clear();
     else if (event.target.isNode()) select(event.target);
   });
+  cy.on("mouseover", ".file", ({ target }) => {
+    byId("graph").style.cursor = "pointer";
+    highlight({ active: target, shown: target.closedNeighborhood() });
+  });
+  cy.on("mouseout", ".file", () => {
+    byId("graph").style.cursor = "";
+    highlight(resting);
+  });
   hideUnconnected.addEventListener("change", () => {
-    focus = null;
-    arrange();
+    focus = "all";
     clear();
+    update();
   });
   groupByFolder.addEventListener("change", () => {
     setFolders(cy, nodes, groupByFolder.checked);
-    arrange();
+    update();
   });
+
   search.addEventListener("input", () => {
     const text = search.value.trim().toLowerCase();
     if (!text) {
       clear();
       return;
     }
-    const matches = nodes.filter((node) => displayName(node).toLowerCase().includes(text));
-    cy.elements().not(".folder").removeClass("selected").addClass("faded");
-    matches.removeClass("faded");
-    showMatches(matches, (node) => {
-      select(node);
-      cy.animate({ center: { eles: node }, duration: 200 });
-    });
+    const matches = nodes.filter((node) => fullName(node).toLowerCase().includes(text));
+    rest(null, matches);
+    showMatches(matches, open);
   });
   search.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") details.querySelector("button")?.click();
+    if (event.key === "Enter") details.querySelector(".item")?.click();
+  });
+  document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") clear();
-  });
-
-  document.getElementById("unconnected-count").textContent = unconnected.length;
-  clear();
-  // Browsers may keep the boxes checked after a reload.
-  if (nodes.length > LARGE_PROJECT) groupByFolder.checked = true;
-  setFolders(cy, nodes, groupByFolder.checked);
-  arrange();
-}
-
-function setFolders(cy, nodes, grouped) {
-  cy.edges().toggleClass("curved", grouped);
-  if (!grouped) {
-    nodes.move({ parent: null });
-    cy.nodes(".folder").remove();
-    return;
-  }
-  const folders = new Set(nodes.map((node) => node.data("folder")));
-  cy.add([...folders].map((folder) => ({
-    data: { id: `folder:${folder}`, label: folder },
-    classes: "folder",
-  })));
-  nodes.forEach((node) => {
-    node.move({ parent: `folder:${node.data("folder")}` });
-  });
-}
-
-// Places the files of each folder in a grid and the folders in rows.
-function arrangeFolders(cy) {
-  const cell = { width: 150, height: 75 };
-  const gap = 90;
-  const boxes = cy.nodes(".folder").not(".hidden").map((folder) => {
-    const files = folder.children().not(".hidden");
-    const columns = Math.ceil(Math.sqrt(files.length));
-    return {
-      id: folder.id(),
-      files,
-      columns,
-      // Folder names are wider than small boxes.
-      width: Math.max(columns * cell.width, folder.data("label").length * 7) + gap,
-      height: Math.ceil(files.length / columns) * cell.height + gap,
-    };
-  });
-  boxes.sort((a, b) => a.id.localeCompare(b.id));
-
-  const area = boxes.reduce((sum, box) => sum + box.width * box.height, 0);
-  const rowWidth = Math.sqrt(area * (cy.width() / cy.height()));
-  let x = 0;
-  let y = 0;
-  let rowHeight = 0;
-  cy.batch(() => {
-    for (const box of boxes) {
-      if (x > 0 && x + box.width > rowWidth) {
-        x = 0;
-        y += rowHeight;
-        rowHeight = 0;
-      }
-      box.files.forEach((node, index) => {
-        node.position({
-          x: x + (index % box.columns) * cell.width,
-          y: y + Math.floor(index / box.columns) * cell.height,
-        });
-      });
-      x += box.width;
-      rowHeight = Math.max(rowHeight, box.height);
-    }
-  });
-  bendArrows(cy);
-  cy.fit(cy.elements(":visible"), LAYOUT.padding);
-}
-
-// Bends each arrow around the files between its ends, so that it does not look
-// like a link to one of them.
-function bendArrows(cy) {
-  const size = 32;
-  const square = (x, y) => `${Math.round(x / size)},${Math.round(y / size)}`;
-  const occupied = new Map();
-  cy.nodes(":visible").not(".folder").forEach((node) => {
-    const { x, y } = node.position();
-    for (const dx of [-size / 2, size / 2]) {
-      for (const dy of [-size / 2, size / 2]) {
-        const key = square(x + dx, y + dy);
-        occupied.set(key, [...(occupied.get(key) || []), { id: node.id(), x, y }]);
-      }
+    if (event.key === "/" && document.activeElement !== search) {
+      event.preventDefault();
+      if (document.documentElement.classList.contains("collapsed")) setCollapsed(false);
+      search.focus();
     }
   });
 
-  const countHits = (edge, bend) => {
-    const from = edge.source().position();
-    const to = edge.target().position();
-    const middle = {
-      x: (from.x + to.x) / 2 - (to.y - from.y) * bend,
-      y: (from.y + to.y) / 2 + (to.x - from.x) * bend,
-    };
-    const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 8);
-    const hits = new Set();
-    for (let step = 1; step < steps; step++) {
-      const t = step / steps;
-      const at = (axis) =>
-        (1 - t) ** 2 * from[axis] + 2 * t * (1 - t) * middle[axis] + t ** 2 * to[axis];
-      const x = at("x");
-      const y = at("y");
-      for (const node of occupied.get(square(x, y)) || []) {
-        if (Math.hypot(node.x - x, node.y - y) < size / 2) hits.add(node.id);
-      }
-    }
-    hits.delete(edge.source().id());
-    hits.delete(edge.target().id());
-    return hits.size;
+  const zoomBy = (factor) => cy.zoom({
+    level: cy.zoom() * factor,
+    renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 },
+  });
+  byId("zoom-in").addEventListener("click", () => zoomBy(1.3));
+  byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.3));
+  byId("zoom-fit").addEventListener("click", () => fit(cy));
+  byId("theme").addEventListener("click", () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("theme", root.dataset.theme);
+    cy.style(graphStyle(cy));
+  });
+  const setCollapsed = (collapsed) => {
+    document.documentElement.classList.toggle("collapsed", collapsed);
+    localStorage.setItem("sidebar", collapsed ? "collapsed" : "open");
+    cy.resize();
+    byId(collapsed ? "expand" : "collapse").focus({ focusVisible: false });
   };
+  byId("collapse").addEventListener("click", () => setCollapsed(true));
+  byId("expand").addEventListener("click", () => setCollapsed(false));
 
-  cy.batch(() => {
-    cy.edges(":visible").forEach((edge) => {
-      let best = { hits: Infinity };
-      for (const bend of [0.1, -0.1, 0.2, -0.2, 0.3, -0.3, 0.45, -0.45]) {
-        const hits = countHits(edge, bend);
-        if (hits < best.hits) best = { bend, hits };
-        if (hits === 0) break;
-      }
-      const from = edge.source().position();
-      const to = edge.target().position();
-      edge.data("curve", Math.hypot(to.x - from.x, to.y - from.y) * best.bend);
-    });
-  });
+  byId("unconnected-count").textContent = unconnected.length;
+  showLegend(nodes);
+  clear();
+  // Browsers may keep the switches on after a reload.
+  setFolders(cy, nodes, groupByFolder.checked);
+  update();
 }
 
-function toElements(graph) {
-  const groups = [...new Set(graph.nodes.map(colorGroup).filter(Boolean))];
-  const kinds = [...new Set(graph.nodes.map((node) => node.kind))].filter((kind) => kind !== "file");
-  const nameCounts = {};
-  for (const node of graph.nodes) {
-    const name = node.meta.name || lastParts(node.id, 1);
-    nameCounts[name] = (nameCounts[name] || 0) + 1;
-  }
-
-  const nodes = graph.nodes.map((node) => {
-    const name = node.meta.name || lastParts(node.id, 1);
-    const isRepeatedFile = !node.meta.name && nameCounts[name] > 1;
-    const group = colorGroup(node);
-    return {
-      data: {
-        id: node.id,
-        // Files that share a name also show their folder.
-        label: shorten(isRepeatedFile ? lastParts(node.id, 2) : name),
-        color: group ? COLORS[groups.indexOf(group) % COLORS.length] : UNKNOWN_COLOR,
-        shape: node.kind === "file"
-          ? "ellipse"
-          : SHAPES[kinds.indexOf(node.kind) % SHAPES.length],
-        folder: node.kind === "file"
-          ? node.id.split("/").slice(0, -1).join("/") || "project folder"
-          : `${node.kind}s`,
-        node,
-      },
-    };
-  });
-  const edges = graph.links.map((link) => ({
-    data: { source: link.from, target: link.to, type: link.type },
-  }));
-  return { nodes, edges };
-}
-
-function colorGroup(node) {
-  return node.language || (node.kind === "file" ? null : node.kind);
-}
-
-function lastParts(id, count) {
-  return id.split("/").slice(-count).join("/");
-}
-
-// Keeps the end of long names, because it holds the file ending.
-function shorten(name) {
-  return name.length > 22 ? `${name.slice(0, 11)}…${name.slice(-10)}` : name;
-}
-
-function displayName(node) {
+function fullName(node) {
   return node.data("node").meta.name || node.id();
 }
 
-function showSummary(graph, leaveFocus) {
-  details.replaceChildren(
-    element("h1", "CodeKnot"),
-    element("p", `${graph.nodes.length} nodes, ${graph.links.length} links`),
-    element("p", "Click a node to see its dependencies."),
-    ...(leaveFocus ? [action("Show all files", leaveFocus)] : []),
+function showDetails(...content) {
+  details.replaceChildren(...content);
+  details.scrollTop = 0;
+}
+
+function showOverview(graph, nodes, open) {
+  if (!graph.nodes.length) {
+    showDetails(
+      element("h1", "This folder is empty"),
+      element("p", "Start CodeKnot with a folder that contains your project."),
+    );
+    return;
+  }
+  const users = (node) => node.incomers("node").length;
+  const top = nodes.filter((node) => users(node) > 1).sort((a, b) => users(b) - users(a));
+  showDetails(
+    element("h1", `${graph.nodes.length} nodes, ${graph.links.length} links`),
+    element("p", "Select a file to see its links."),
+    ...(top.length ? [heading("Most used")] : []),
+    ...top.slice(0, 10).map((node) => item(node, users(node), open)),
   );
 }
 
 function showMatches(matches, open) {
   const shown = matches.slice(0, 50);
-  details.replaceChildren(
-    element("h1", `${matches.length} found`),
-    ...shown.map((node) => action(displayName(node), () => open(node))),
+  showDetails(
+    element("h1", matches.length ? `${matches.length} found` : "Nothing found"),
+    ...(matches.length ? [] : [element("p", "Try a shorter part of the name or path.")]),
+    ...shown.map((node) => item(node, "", open)),
     ...(matches.length > shown.length ? [element("p", "Type more to narrow this down.")] : []),
   );
 }
 
-function showNode(node, select, { setFocus, leaveFocus }) {
+function showNode(node, { open, focus, focusChoices, setFocus }) {
   const { kind, language, meta } = node.data("node");
-  details.replaceChildren(
-    element("h1", displayName(node)),
-    element("p", [kind, language].filter(Boolean).join(", ")),
-    ...Object.entries(meta)
-      .filter(([key]) => key !== "name")
-      .map(([key, value]) => element("p", `${key}: ${value}`)),
-    element("h2", "Focus"),
-    action("Only direct links", () => setFocus(node, (n) => n.neighborhood())),
-    action("Everything a change may affect", () => setFocus(node, (n) => n.predecessors())),
-    ...(leaveFocus ? [action("Show all files", leaveFocus)] : []),
-    ...linkList("Depends on", node.outgoers("edge"), (edge) => edge.target(), select),
-    ...linkList("Used by", node.incomers("edge"), (edge) => edge.source(), select),
+  const facts = [language || kind];
+  if (meta.lines !== undefined) facts.push(`${meta.lines} lines`);
+  const others = Object.entries(meta).filter(([key]) => key !== "name" && key !== "lines");
+
+  const choices = element("div", "", "choices");
+  for (const [choice, { label, title }] of Object.entries(focusChoices)) {
+    const button = element("button", label);
+    button.title = title;
+    button.setAttribute("aria-pressed", choice === focus);
+    button.addEventListener("click", () => setFocus(choice));
+    choices.append(button);
+  }
+
+  showDetails(
+    element("h1", shortName(node.data("node"))),
+    ...(kind === "file" ? [element("p", node.data("folder"))] : []),
+    element("p", facts.join(", ")),
+    ...others.map(([key, value]) => element("p", `${key}: ${value}`)),
+    choices,
+    ...linkList("Depends on", "out", node.outgoers("edge"), (edge) => edge.target(), open),
+    ...linkList("Used by", "in", node.incomers("edge"), (edge) => edge.source(), open),
   );
 }
 
-function linkList(title, edges, otherEnd, select) {
-  const items = edges.map((edge) => {
-    const node = otherEnd(edge);
-    const button = action(displayName(node), () => select(node));
-    button.append(element("small", edge.data("type").replaceAll("_", " ")));
-    return button;
-  });
-  return [element("h2", title), ...(items.length ? items : [element("p", "Nothing")])];
+function linkList(title, direction, edges, otherEnd, open) {
+  const items = edges.map((edge) =>
+    item(otherEnd(edge), edge.data("type").replaceAll("_", " "), open));
+  return [
+    heading(title, direction, edges.length),
+    ...(items.length ? items : [element("p", "Nothing found")]),
+  ];
 }
 
-function action(text, run) {
-  const button = element("button", text);
-  button.addEventListener("click", run);
-  return button;
-}
+const ARROWS = {
+  out: '<svg viewBox="0 0 16 16"><path d="M4 12 12 4M6 4h6v6"/></svg>',
+  in: '<svg viewBox="0 0 16 16"><path d="M12 4 4 12M10 12H4V6"/></svg>',
+};
 
-function element(tag, text) {
-  const result = document.createElement(tag);
-  result.textContent = text;
+function heading(title, direction, count) {
+  const result = element("h2", "");
+  if (direction) result.innerHTML = ARROWS[direction];
+  result.append(title);
+  if (count !== undefined) result.append(element("span", count, "count"));
   return result;
 }
 
-loadGraph()
-  .then(drawGraph)
+function item(node, note, open) {
+  const button = element("button", "", "item");
+  button.title = node.id();
+  button.append(marker(node), element("span", node.data("title")), element("span", note, "note"));
+  button.addEventListener("click", () => open(node));
+  return button;
+}
+
+// The icon in a ring, as in the graph.
+function marker(node) {
+  const result = element("i", "", "marker");
+  result.style.setProperty("--color", `var(--${node.data("color")})`);
+  result.style.setProperty("--icon", `url("${iconUrl(node.data("icon"))}")`);
+  result.style.setProperty("--light-icon", `url("${iconUrl(node.data("lightIcon"))}")`);
+  return result;
+}
+
+// Explains the ring colors. Languages can share a color if there are many.
+function showLegend(nodes) {
+  const names = new Map();
+  nodes.forEach((node) => {
+    const color = node.data("color");
+    const name = color.startsWith("language-") ? node.data("node").language : color;
+    if (!names.has(color)) names.set(color, new Set());
+    names.get(color).add(name);
+  });
+  const last = ["config", "service", "image", "other"];
+  const colors = [...names.keys()].sort((a, b) =>
+    last.indexOf(a) - last.indexOf(b) || a.localeCompare(b));
+  byId("legend-entries").replaceChildren(...colors.map((color) => {
+    const entry = element("div", "");
+    const ring = element("i", "", "ring");
+    ring.style.setProperty("--color", `var(--${color})`);
+    entry.append(ring, [...names.get(color)].join(", "));
+    return entry;
+  }));
+  const legend = byId("legend");
+  legend.hidden = !colors.length;
+  legend.open = localStorage.getItem("legend") !== "closed";
+  legend.addEventListener("toggle", () => {
+    localStorage.setItem("legend", legend.open ? "open" : "closed");
+  });
+}
+
+function element(tag, text, className = "") {
+  const result = document.createElement(tag);
+  result.textContent = text;
+  result.className = className;
+  return result;
+}
+
+// Text is measured and drawn on a canvas, which does not wait for the font.
+Promise.all([loadGraph(), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
+  .then(([graph]) => drawGraph(graph))
   .catch((error) => {
-    details.replaceChildren(element("h1", "Could not load the graph"), element("p", error.message));
+    showDetails(
+      element("h1", "The graph could not be loaded"),
+      element("p", "Check that CodeKnot is still running in the terminal, then reload this page."),
+      element("p", error.message),
+    );
   });
