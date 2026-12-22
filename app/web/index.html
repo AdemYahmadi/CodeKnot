@@ -9,65 +9,110 @@
   <script>
     // Runs before the page is drawn, so that it does not flash or jump.
     document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
-    document.documentElement.classList.toggle("collapsed", localStorage.getItem("sidebar") === "collapsed");
+    document.documentElement.dataset.mode = new URLSearchParams(location.search).has("old") ? "compare" : "graph";
   </script>
 </head>
 <body>
-  <aside id="sidebar">
+  <nav id="rail" aria-label="Sections">
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 14.1L19.7 13.3L20.4 12.5L20.9 11.7L21.3 10.8L21.4 9.9L21.4 9.1L21.2 8.3L20.9 7.6L20.4 7.0L19.7 6.5L18.9 6.1L18.1 5.9L17.1 5.8L16.1 5.9L15.0 6.1L13.9 6.5L12.9 7.1L11.9 7.8L10.9 8.7L10.1 9.6L9.3 10.7L8.6 11.9L8.3 12.5M7.5 18.3L7.8 19.4L8.1 20.4L8.6 21.2L9.2 22.0L9.9 22.6L10.6 23.0L11.4 23.2L12.2 23.2L13.0 23.1L13.7 22.8L14.4 22.3L15.1 21.7L15.6 20.9L16.1 19.9L16.4 18.9L16.5 17.8L16.6 16.6L16.5 15.3L16.2 14.1L15.8 12.9L15.2 11.7L14.6 10.5L14.2 9.9M9.6 6.3L8.5 6.0L7.5 5.8L6.5 5.8L5.5 5.9L4.7 6.2L4.0 6.7L3.4 7.2L3.0 7.9L2.7 8.6L2.6 9.4L2.6 10.3L2.9 11.2L3.3 12.0L3.9 12.9L4.6 13.7L5.5 14.4L6.5 15.0L7.7 15.5L8.9 15.9L10.1 16.2L11.5 16.3L12.8 16.3L13.5 16.3"/></svg>
+    <button class="icon-button" id="show-graph" aria-label="Graph" data-tip="right">
+      <svg viewBox="0 0 16 16"><circle cx="4" cy="11.5" r="2"/><circle cx="12" cy="11.5" r="2"/><circle cx="8" cy="4" r="2"/><path d="M7 5.8 5 9.7M9 5.8l2 3.9M6 11.5h4"/></svg>
+    </button>
+    <button class="icon-button" id="show-compare" aria-label="Compare" data-tip="right">
+      <svg viewBox="0 0 16 16"><circle cx="4" cy="4" r="1.8"/><circle cx="4" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><path d="M4 5.8v4.4M12 10.2V6.5A2.5 2.5 0 0 0 9.5 4H7.5M9.2 2 7.2 4l2 2"/></svg>
+    </button>
+    <button class="icon-button" id="show-views" aria-label="Views" aria-expanded="false" data-tip="right">
+      <svg viewBox="0 0 16 16"><path d="M2.5 5H8M12 5h1.5M2.5 11H4M8 11h5.5"/><circle cx="10" cy="5" r="1.8"/><circle cx="6" cy="11" r="1.8"/></svg>
+    </button>
+  </nav>
+  <div id="page">
     <header>
-      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 14.1L19.7 13.3L20.4 12.5L20.9 11.7L21.3 10.8L21.4 9.9L21.4 9.1L21.2 8.3L20.9 7.6L20.4 7.0L19.7 6.5L18.9 6.1L18.1 5.9L17.1 5.8L16.1 5.9L15.0 6.1L13.9 6.5L12.9 7.1L11.9 7.8L10.9 8.7L10.1 9.6L9.3 10.7L8.6 11.9L8.3 12.5M7.5 18.3L7.8 19.4L8.1 20.4L8.6 21.2L9.2 22.0L9.9 22.6L10.6 23.0L11.4 23.2L12.2 23.2L13.0 23.1L13.7 22.8L14.4 22.3L15.1 21.7L15.6 20.9L16.1 19.9L16.4 18.9L16.5 17.8L16.6 16.6L16.5 15.3L16.2 14.1L15.8 12.9L15.2 11.7L14.6 10.5L14.2 9.9M9.6 6.3L8.5 6.0L7.5 5.8L6.5 5.8L5.5 5.9L4.7 6.2L4.0 6.7L3.4 7.2L3.0 7.9L2.7 8.6L2.6 9.4L2.6 10.3L2.9 11.2L3.3 12.0L3.9 12.9L4.6 13.7L5.5 14.4L6.5 15.0L7.7 15.5L8.9 15.9L10.1 16.2L11.5 16.3L12.8 16.3L13.5 16.3"/></svg>
-      CodeKnot
-      <button class="icon-button" id="theme" aria-label="Switch between dark and light" title="Switch between dark and light">
+      <div class="project">
+        <h1 id="project-name"></h1>
+        <span id="project-size"></span>
+      </div>
+      <div class="finder">
+        <label class="search">
+          <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+          <input type="text" id="search" placeholder="Find a file" aria-label="Find a file" autocomplete="off" spellcheck="false">
+          <kbd id="search-key"></kbd>
+        </label>
+        <div class="popover" id="results" hidden></div>
+      </div>
+      <button class="icon-button" id="theme" aria-label="Switch between dark and light" data-tip="left">
         <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11M8 5l4-1M8 8h5.5M8 11l4 1"/></svg>
       </button>
-      <button class="icon-button" id="collapse" aria-label="Hide sidebar" title="Hide sidebar">
-        <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg>
-      </button>
     </header>
-    <div class="controls">
-      <label class="search">
-        <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
-        <input type="search" id="search" placeholder="Find a file" aria-label="Find a file" title="Press / to search">
+    <section id="compare" aria-label="Compare versions">
+      <button class="version" id="old-version" aria-haspopup="dialog" aria-expanded="false">
+        <span class="side">Base</span><span class="name"></span><span class="hash"></span>
+        <span class="message"></span><span class="date"></span>
+      </button>
+      <button class="icon-button" id="swap-versions" aria-label="Swap versions" data-tip="below">
+        <svg viewBox="0 0 16 16"><path d="M3 5h10M10.5 2.5 13 5l-2.5 2.5M13 11H3M5.5 8.5 3 11l2.5 2.5"/></svg>
+      </button>
+      <button class="version" id="new-version" aria-haspopup="dialog" aria-expanded="false">
+        <span class="side">Compare</span><span class="name"></span><span class="hash"></span>
+        <span class="message"></span><span class="date"></span>
+      </button>
+      <label class="toggle" id="only-changes-row">
+        Only changes
+        <input type="checkbox" class="switch" id="only-changes">
       </label>
-      <label class="toggle">
-        Group by folder
-        <input type="checkbox" id="group-by-folder">
-      </label>
-      <label class="toggle">
-        Hide unconnected
-        <span class="count" id="unconnected-count"></span>
-        <input type="checkbox" id="hide-unconnected">
-      </label>
+      <button class="icon-button" id="close-compare" aria-label="Close comparison" data-tip="left">
+        <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+      </button>
+    </section>
+    <div id="stage">
+      <main>
+        <div id="graph"></div>
+        <div id="message"></div>
+        <section class="panel" id="views" aria-label="Views" hidden>
+          <h2>Ring colors</h2>
+          <div id="legend"></div>
+          <h2>Display</h2>
+          <label class="toggle" for="group-by-folder">Group by folder <i class="switch"></i></label>
+          <label class="toggle" for="hide-unconnected">
+            Hide unconnected <span class="count" id="unconnected-count"></span> <i class="switch"></i>
+          </label>
+        </section>
+        <div class="panel tools">
+          <label class="icon-button" data-tip="above" aria-label="Group by folder">
+            <input type="checkbox" id="group-by-folder" aria-label="Group by folder">
+            <svg viewBox="0 0 16 16"><path d="M2 12.5v-9h4l1.5 2H14v7z"/></svg>
+          </label>
+          <label class="icon-button" data-tip="above" aria-label="Hide unconnected">
+            <input type="checkbox" id="hide-unconnected" aria-label="Hide unconnected">
+            <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" stroke-dasharray="2.4 2.2"/><path d="m2.5 13.5 11-11"/></svg>
+          </label>
+        </div>
+        <div class="panel zoom">
+          <button class="icon-button" id="zoom-out" aria-label="Zoom out" data-tip="above">
+            <svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg>
+          </button>
+          <button class="icon-button" id="zoom-in" aria-label="Zoom in" data-tip="above">
+            <svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>
+          </button>
+          <button class="icon-button" id="zoom-fit" aria-label="Show whole graph" data-tip="above">
+            <svg viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg>
+          </button>
+        </div>
+      </main>
+      <aside id="details" aria-label="Details" hidden></aside>
     </div>
-    <div id="details"></div>
-  </aside>
-  <main>
-    <div id="graph"></div>
-    <button class="icon-button" id="expand" aria-label="Show sidebar" title="Show sidebar">
-      <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg>
-    </button>
-    <details class="panel" id="legend">
-      <summary>
-        <svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>
-        Ring colors
-      </summary>
-      <div id="legend-entries"></div>
-    </details>
-    <div class="panel zoom">
-      <button class="icon-button" id="zoom-out" aria-label="Zoom out" title="Zoom out">
-        <svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg>
-      </button>
-      <button class="icon-button" id="zoom-in" aria-label="Zoom in" title="Zoom in">
-        <svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>
-      </button>
-      <button class="icon-button" id="zoom-fit" aria-label="Show whole graph" title="Show whole graph">
-        <svg viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg>
-      </button>
-    </div>
-  </main>
+  </div>
+  <div class="popover" id="picker" role="dialog" hidden>
+    <label class="search">
+      <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input type="text" id="picker-search" placeholder="Search name, message or hash" aria-label="Search name, message or hash"
+        role="combobox" aria-expanded="true" aria-controls="picker-list" autocomplete="off" spellcheck="false">
+    </label>
+    <div id="picker-list" role="listbox" aria-label="Versions"></div>
+  </div>
   <script src="vendor/cytoscape.min.js"></script>
   <script src="vendor/material-icon-theme/mapping.js"></script>
   <script src="graph.js"></script>
   <script src="app.js"></script>
+  <script src="versions.js"></script>
 </body>
 </html>

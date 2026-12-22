@@ -1,6 +1,9 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
+from app.compare import compare_graphs, list_versions
 from app.core import build_graph
 
 SAMPLE = Path(__file__).parent.parent / "examples" / "sample_python"
@@ -225,3 +228,57 @@ COPY --from=nginx:latest /etc/nginx /etc/nginx
     }
     kinds = {node["id"]: node["kind"] for node in graph["nodes"]}
     assert kinds[db] == "service" and kinds["image:nginx"] == "image"
+
+
+def test_compare(tmp_path):
+    def git(*arguments):
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+        subprocess.run(["git", "-C", tmp_path, *identity, *arguments], check=True)
+
+    def commit(files):
+        for name, text in files.items():
+            (tmp_path / name).write_text(text)
+        git("add", "-A")
+        git("commit", "-q", "-m", "test")
+
+    def changes(graph):
+        nodes = {node["id"]: node["change"] for node in graph["nodes"] if "change" in node}
+        links = {
+            (link["from"], link["to"]): link["change"]
+            for link in graph["links"] if "change" in link
+        }
+        return nodes, links
+
+    git("init", "-q", "-b", "main")
+    commit({"a.py": "import b\n", "b.py": "", "same.py": "import a\n"})
+    git("switch", "-q", "-c", "feature")
+    (tmp_path / "b.py").unlink()
+    commit({"a.py": "import c\n", "c.py": ""})
+
+    expected = (
+        {"a.py": "changed", "b.py": "removed", "c.py": "added"},
+        {("a.py", "b.py"): "removed", ("a.py", "c.py"): "added"},
+    )
+    assert changes(compare_graphs(tmp_path, "main", "feature")) == expected
+    assert changes(compare_graphs(tmp_path, "main")) == expected
+    assert not compare_graphs(tmp_path, "main", "feature")["compare"]["reversed"]
+    assert compare_graphs(tmp_path, "feature", "main")["compare"]["reversed"]
+    assert changes(compare_graphs(tmp_path, "feature")) == ({}, {})
+    (tmp_path / "new.py").write_text("")
+    (tmp_path / "ignored.py").write_text("")
+    (tmp_path / ".git" / "info" / "exclude").write_text("ignored.py\n")
+    graph = compare_graphs(tmp_path, "feature")
+    assert changes(graph) == ({"new.py": "added"}, {})
+    assert [node["id"] for node in graph["nodes"] if "untracked" in node] == ["new.py"]
+    with pytest.raises(ValueError):
+        compare_graphs(tmp_path, "--help")
+
+    versions = list_versions(tmp_path)
+    assert {branch["name"] for branch in versions["branches"]} == {"main", "feature"}
+    assert [commit["title"] for commit in versions["commits"]] == ["test", "test"]
+    assert versions["commits"][0]["author"] == "test"
+    assert versions["commits"][0]["files"] == {"added": 1, "changed": 1, "removed": 1}
+    commit_id = versions["commits"][1]["id"]
+    assert [commit["id"] for commit in list_versions(tmp_path, commit_id[:8])["commits"]] == [commit_id]
+    assert list_versions(tmp_path, "TES", skip=1)["commits"] == versions["commits"][1:]
+    assert list_versions(tmp_path, "nothing")["commits"] == []

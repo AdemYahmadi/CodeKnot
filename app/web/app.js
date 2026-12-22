@@ -2,12 +2,14 @@
 
 const byId = (id) => document.getElementById(id);
 const details = byId("details");
+const page = document.documentElement;
 
 // The only place that fetches data, so the desktop app can replace it later.
-async function loadGraph() {
-  const response = await fetch("graph.json");
-  if (!response.ok) throw new Error(`Server answered ${response.status}`);
-  return response.json();
+async function load(name) {
+  const response = await fetch(name);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
 }
 
 function drawGraph(graph) {
@@ -27,8 +29,12 @@ function drawGraph(graph) {
   const nodes = cy.nodes();
   const unconnected = nodes.filter((node) => node.degree() === 0);
   const hideUnconnected = byId("hide-unconnected");
+  const onlyChanges = byId("only-changes");
+  const changedLinks = cy.edges("[change]");
+  const changes = nodes.filter((node) => node.data("node").change).union(changedLinks.connectedNodes());
   const groupByFolder = byId("group-by-folder");
   const search = byId("search");
+  const results = byId("results");
   const focusChoices = {
     all: { label: "All", title: "Show all files" },
     direct: { label: "Direct", title: "Only direct links", find: (node) => node.neighborhood() },
@@ -40,6 +46,7 @@ function drawGraph(graph) {
 
   const update = () => {
     let hidden = hideUnconnected.checked ? unconnected : cy.collection();
+    if (onlyChanges.checked) hidden = hidden.union(nodes.not(changes)).not(changes);
     if (focus !== "all") {
       hidden = nodes.not(selected).not(focusChoices[focus].find(selected));
     }
@@ -74,33 +81,45 @@ function drawGraph(graph) {
   };
   const clear = () => {
     search.value = "";
+    release();
+  };
+  const release = () => {
     selected = null;
     if (focus !== "all") {
       focus = "all";
       update();
     }
     rest(null, null);
-    showOverview(graph, nodes, open);
+    if (graph.compare) showDetails(...comparison(graph, nodes, open));
+    else if (page.dataset.mode === "compare") showDetails(element("p", "Choose a base to see what changed since then."));
+    else showDetails();
+    cy.resize();
   };
   const select = (node) => {
     search.value = "";
     selected = node;
     if (node.hasClass("hidden")) {
-      if (focus === "all") hideUnconnected.checked = false;
+      if (focus === "all") hideUnconnected.checked = onlyChanges.checked = false;
       update();
     }
     // Everything in the "affected" view belongs to the answer.
     rest(node, focus === "affected" ? cy.elements() : node.closedNeighborhood());
-    showNode(node, { open, focus, focusChoices, setFocus });
+    showNode(node, { open, clear, focus, focusChoices, setFocus });
+    // The panel may have taken the place of the node.
+    cy.resize();
+    const { x, y } = node.renderedPosition();
+    if (x < 40 || y < 40 || x > cy.width() - 40 || y > cy.height() - 40) center(node);
   };
+  const center = (node) => cy.animate({ center: { eles: node }, duration: 250 });
   const setFocus = (choice) => {
     focus = choice;
     update();
     select(selected);
   };
   const open = (node) => {
+    search.blur();
     select(node);
-    cy.animate({ center: { eles: node }, duration: 250 });
+    center(node);
   };
 
   cy.on("tap", (event) => {
@@ -115,36 +134,68 @@ function drawGraph(graph) {
     byId("graph").style.cursor = "";
     highlight(resting);
   });
-  hideUnconnected.addEventListener("change", () => {
-    focus = "all";
-    clear();
-    update();
-  });
+  for (const toggle of [hideUnconnected, onlyChanges]) {
+    toggle.addEventListener("change", () => {
+      focus = "all";
+      clear();
+      update();
+    });
+  }
   groupByFolder.addEventListener("change", () => {
+    sessionStorage.setItem("folders", groupByFolder.checked ? "on" : "");
     setFolders(cy, nodes, groupByFolder.checked);
     update();
   });
 
-  search.addEventListener("input", () => {
+  const users = (node) => node.incomers("node").length;
+  const mostUsed = nodes.filter((node) => users(node) > 1).sort((a, b) => users(b) - users(a)).slice(0, 10);
+  const findFiles = () => {
     const text = search.value.trim().toLowerCase();
-    if (!text) {
-      clear();
-      return;
-    }
-    const matches = nodes.filter((node) => fullName(node).toLowerCase().includes(text));
-    rest(null, matches);
-    showMatches(matches, open);
+    const matches = text ? nodes.filter((node) => fullName(node).toLowerCase().includes(text)) : null;
+    results.replaceChildren(...(text ? matchList(matches, open) : [
+      ...(mostUsed.length ? [heading("Most used")] : []),
+      ...mostUsed.map((node) => item(node, users(node), open)),
+    ]));
+    results.hidden = !results.children.length;
+    results.querySelector(".item")?.classList.add("current");
+    return matches;
+  };
+  search.addEventListener("focus", findFiles);
+  search.addEventListener("blur", () => {
+    results.hidden = true;
+  });
+  // Keeps the focus in the search field, or the results would close too early.
+  results.addEventListener("mousedown", (event) => event.preventDefault());
+  search.addEventListener("input", () => {
+    if (selected) release();
+    rest(null, findFiles());
   });
   search.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") details.querySelector(".item")?.click();
+    const items = [...results.querySelectorAll(".item")];
+    const index = items.findIndex((entry) => entry.classList.contains("current"));
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (event.key === "Enter") items[index]?.click();
+    if (!step || !items.length) return;
+    event.preventDefault();
+    const next = items[Math.max(0, Math.min(index + step, items.length - 1))];
+    items[index].classList.remove("current");
+    next.classList.add("current");
+    next.scrollIntoView({ block: "nearest" });
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") clear();
-    if (event.key === "/" && document.activeElement !== search) {
+    const isShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+    if (event.key === "Escape") {
+      search.blur();
+      clear();
+    } else if (isShortcut || (event.key === "/" && document.activeElement !== search)) {
       event.preventDefault();
-      if (document.documentElement.classList.contains("collapsed")) setCollapsed(false);
       search.focus();
+      search.select();
     }
+  });
+  document.addEventListener("modechange", () => {
+    clear();
+    fit(cy);
   });
 
   const zoomBy = (factor) => cy.zoom({
@@ -155,24 +206,19 @@ function drawGraph(graph) {
   byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.3));
   byId("zoom-fit").addEventListener("click", () => fit(cy));
   byId("theme").addEventListener("click", () => {
-    const root = document.documentElement;
-    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-    localStorage.setItem("theme", root.dataset.theme);
+    page.dataset.theme = page.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("theme", page.dataset.theme);
     cy.style(graphStyle(cy));
   });
-  const setCollapsed = (collapsed) => {
-    document.documentElement.classList.toggle("collapsed", collapsed);
-    localStorage.setItem("sidebar", collapsed ? "collapsed" : "open");
-    cy.resize();
-    byId(collapsed ? "expand" : "collapse").focus({ focusVisible: false });
-  };
-  byId("collapse").addEventListener("click", () => setCollapsed(true));
-  byId("expand").addEventListener("click", () => setCollapsed(false));
 
+  byId("project-size").textContent = `${graph.nodes.length} nodes, ${graph.links.length} links`;
   byId("unconnected-count").textContent = unconnected.length;
+  // Browsers may keep the switches on after a reload.
+  if (!graph.compare) onlyChanges.checked = false;
   showLegend(nodes);
   clear();
-  // Browsers may keep the switches on after a reload.
+  // Choosing other versions loads the page again.
+  groupByFolder.checked = Boolean(sessionStorage.getItem("folders"));
   setFolders(cy, nodes, groupByFolder.checked);
   update();
 }
@@ -181,42 +227,65 @@ function fullName(node) {
   return node.data("node").meta.name || node.id();
 }
 
+// The panel is only visible while it has content.
 function showDetails(...content) {
   details.replaceChildren(...content);
+  details.hidden = !content.length;
   details.scrollTop = 0;
 }
 
-function showOverview(graph, nodes, open) {
-  if (!graph.nodes.length) {
-    showDetails(
-      element("h1", "This folder is empty"),
-      element("p", "Start CodeKnot with a folder that contains your project."),
-    );
-    return;
-  }
-  const users = (node) => node.incomers("node").length;
-  const top = nodes.filter((node) => users(node) > 1).sort((a, b) => users(b) - users(a));
-  showDetails(
-    element("h1", `${graph.nodes.length} nodes, ${graph.links.length} links`),
-    element("p", "Select a file to see its links."),
-    ...(top.length ? [heading("Most used")] : []),
-    ...top.slice(0, 10).map((node) => item(node, users(node), open)),
-  );
+function showMessage(...content) {
+  byId("message").replaceChildren(...content);
 }
 
-function showMatches(matches, open) {
+const CHANGES = { added: "A", changed: "M", removed: "D" };
+
+function comparison({ links, compare }, nodes, open) {
+  const changed = nodes.filter((node) => node.data("node").change).sort((a, b) => a.id().localeCompare(b.id()));
+  const chips = element("div", "", "chips");
+  for (const change of Object.keys(CHANGES)) {
+    const chip = element("span", ` ${change}`, `chip ${change}`);
+    chip.prepend(element("b", changed.filter(`.${change}`).length));
+    chips.append(chip);
+  }
+  const count = (change) => links.filter((link) => link.change === change).length;
+  const shown = changed.slice(0, 300);
+  const note = element("p", "Base is newer than Compare. ", "notice");
+  const swap = element("button", "Swap", "link");
+  swap.addEventListener("click", () => byId("swap-versions").click());
+  note.append(swap);
+  return [
+    ...(compare.reversed ? [note] : []),
+    chips,
+    element("p", `Links: ${count("added")} added, ${count("removed")} removed`),
+    ...(changed.length ? [heading("Files", "", changed.length)] : [element("p", "No file is different.")]),
+    ...shown.map((node) => {
+      const { change, untracked } = node.data("node");
+      const button = item(node, untracked ? "untracked" : "", open);
+      const badge = element("span", CHANGES[change], `badge ${change}`);
+      badge.title = change;
+      button.append(badge);
+      return button;
+    }),
+    ...(changed.length > shown.length ? [element("p", "Search to find the other files.")] : []),
+  ];
+}
+
+function matchList(matches, open) {
   const shown = matches.slice(0, 50);
-  showDetails(
-    element("h1", matches.length ? `${matches.length} found` : "Nothing found"),
-    ...(matches.length ? [] : [element("p", "Try a shorter part of the name or path.")]),
+  return [
+    ...(matches.length ? [heading("Found", "", matches.length)]
+      : [element("p", "Nothing found. Try a shorter part of the name or path.")]),
     ...shown.map((node) => item(node, "", open)),
     ...(matches.length > shown.length ? [element("p", "Type more to narrow this down.")] : []),
-  );
+  ];
 }
 
-function showNode(node, { open, focus, focusChoices, setFocus }) {
+function showNode(node, { open, clear, focus, focusChoices, setFocus }) {
   const { kind, language, meta } = node.data("node");
   const facts = [language || kind];
+  if (node.data("node").change) facts.push(node.data("node").change);
+  if (node.data("node").untracked) facts.push("untracked");
   if (meta.lines !== undefined) facts.push(`${meta.lines} lines`);
   const others = Object.entries(meta).filter(([key]) => key !== "name" && key !== "lines");
 
@@ -229,7 +298,14 @@ function showNode(node, { open, focus, focusChoices, setFocus }) {
     choices.append(button);
   }
 
+  const close = element("button", "", "icon-button close");
+  close.innerHTML = '<svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>';
+  close.setAttribute("aria-label", "Close");
+  close.title = "Close (Esc)";
+  close.addEventListener("click", clear);
+
   showDetails(
+    close,
     element("h1", shortName(node.data("node"))),
     ...(kind === "file" ? [element("p", node.data("folder"))] : []),
     element("p", facts.join(", ")),
@@ -242,7 +318,8 @@ function showNode(node, { open, focus, focusChoices, setFocus }) {
 
 function linkList(title, direction, edges, otherEnd, open) {
   const items = edges.map((edge) =>
-    item(otherEnd(edge), edge.data("type").replaceAll("_", " "), open));
+    item(otherEnd(edge), [edge.data("type").replaceAll("_", " "), edge.data("change")]
+      .filter(Boolean).join(", "), open));
   return [
     heading(title, direction, edges.length),
     ...(items.length ? items : [element("p", "Nothing found")]),
@@ -288,22 +365,16 @@ function showLegend(nodes) {
     if (!names.has(color)) names.set(color, new Set());
     names.get(color).add(name);
   });
-  const last = ["config", "service", "image", "other"];
+  const last = ["config", "service", "image", "other", "changed", "added", "removed", "unchanged"];
   const colors = [...names.keys()].sort((a, b) =>
     last.indexOf(a) - last.indexOf(b) || a.localeCompare(b));
-  byId("legend-entries").replaceChildren(...colors.map((color) => {
+  byId("legend").replaceChildren(...colors.map((color) => {
     const entry = element("div", "");
-    const ring = element("i", "", "ring");
+    const ring = element("i", "", `ring ${color}`);
     ring.style.setProperty("--color", `var(--${color})`);
     entry.append(ring, [...names.get(color)].join(", "));
     return entry;
   }));
-  const legend = byId("legend");
-  legend.hidden = !colors.length;
-  legend.open = localStorage.getItem("legend") !== "closed";
-  legend.addEventListener("toggle", () => {
-    localStorage.setItem("legend", legend.open ? "open" : "closed");
-  });
 }
 
 function element(tag, text, className = "") {
@@ -313,13 +384,39 @@ function element(tag, text, className = "") {
   return result;
 }
 
-// Text is measured and drawn on a canvas, which does not wait for the font.
-Promise.all([loadGraph(), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
-  .then(([graph]) => drawGraph(graph))
-  .catch((error) => {
-    showDetails(
-      element("h1", "The graph could not be loaded"),
-      element("p", "Check that CodeKnot is still running in the terminal, then reload this page."),
-      element("p", error.message),
-    );
-  });
+function startViews() {
+  const show = (isOpen) => {
+    byId("views").hidden = !isOpen;
+    byId("show-views").setAttribute("aria-expanded", isOpen);
+    localStorage.setItem("views", isOpen ? "open" : "");
+  };
+  byId("show-views").addEventListener("click", () => show(byId("views").hidden));
+  show(Boolean(localStorage.getItem("views")));
+  byId("search-key").textContent = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
+}
+
+// Waits for versions.js.
+document.addEventListener("DOMContentLoaded", () => {
+  startVersions();
+  startViews();
+  showMessage(element("p", "Reading the project…"));
+  // Text is measured and drawn on a canvas, which does not wait for the font.
+  Promise.all([load(`graph.json${location.search}`), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
+    .then(([graph]) => {
+      byId("project-name").textContent = graph.project;
+      document.title = `${graph.project} - CodeKnot`;
+      showMessage(...(graph.nodes.length ? [] : [
+        element("h1", "This folder is empty"),
+        element("p", "Start CodeKnot with a folder that contains your project."),
+      ]));
+      drawGraph(graph);
+      if (graph.compare) showVersions(graph.compare);
+    })
+    .catch((error) => {
+      showMessage(
+        element("h1", "The graph could not be loaded"),
+        element("p", error.message),
+        element("p", "Check that CodeKnot is still running in the terminal, then reload this page."),
+      );
+    });
+});

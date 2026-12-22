@@ -8,9 +8,9 @@ const CONFIG_LANGUAGES = new Set(["yaml", "dockerfile", "docker compose"]);
 const FIT_SHARE = 0.85;
 const FOLDER_OPACITY = 0.042;
 // Below this zoom, nodes are plain dots.
-const ICONS_FROM = 0.6;
+const ICONS_FROM = 0.5;
 // Up to this number of nodes, all names are visible at once.
-const NAMES_FIT = 90;
+const NAMES_FIT = 130;
 
 function toElements(graph) {
   const languages = countBy(graph.nodes.map((node) => node.language)
@@ -23,6 +23,9 @@ function toElements(graph) {
   const degrees = countBy(graph.links.flatMap((link) => [link.from, link.to]));
   const keyDegree = Object.values(degrees).sort((a, b) => b - a)[Math.min(11, Math.ceil(graph.nodes.length / 10))];
 
+  // Names of changed files are always visible, unless there are too many.
+  const showsChanges = graph.nodes.filter((node) => node.change).length <= 24;
+
   const nodes = graph.nodes.map((node) => {
     const name = shortName(node);
     const path = node.meta.name ? name : distinctPath(node.id, sameName[name]);
@@ -33,7 +36,8 @@ function toElements(graph) {
         name: shorten(name),
         title: path,
         label: path === name ? shorten(name) : path,
-        color: colorName(node, ranking),
+        // A comparison needs the colors for the changes.
+        color: graph.compare ? node.change || "unchanged" : colorName(node, ranking),
         icon: iconName(node),
         lightIcon: iconName(node, MATERIAL_ICONS.light) || iconName(node),
         size: degree ? Math.min(17 + 5 * Math.sqrt(degree), 36) : 16,
@@ -44,13 +48,15 @@ function toElements(graph) {
       },
       classes: [
         "file",
-        degree >= Math.max(keyDegree || 0, 3) ? "key" : "",
-        degree ? "" : "loose",
+        degree >= Math.max(keyDegree || 0, 3) || (node.change && showsChanges) ? "key" : "",
+        degree || node.change ? "" : "loose",
+        node.change || (graph.compare ? "unchanged" : ""),
       ].join(" "),
     };
   });
   const edges = graph.links.map((link) => ({
-    data: { source: link.from, target: link.to, type: link.type },
+    data: { source: link.from, target: link.to, type: link.type, change: link.change },
+    classes: link.change || "",
   }));
   return { nodes, edges };
 }
@@ -262,6 +268,18 @@ function graphStyle(cy) {
         opacity: Number(color("idle-lines")),
       },
     },
+    { selector: "node.unchanged", style: { "background-image-opacity": 0.5, color: color("faint") } },
+    { selector: "node.removed", style: { "border-style": "dashed" } },
+    ...["added", "removed"].map((change) => ({
+      selector: `edge.${change}`,
+      style: {
+        opacity: 1,
+        width: steadyWidth(2),
+        "line-color": color(change),
+        "line-style": change === "removed" ? "dashed" : "solid",
+        "target-arrow-color": color(change),
+      },
+    })),
     { selector: ".hidden", style: { display: "none" } },
     { selector: ".near", style: { color: color("text"), "text-opacity": 1 } },
     { selector: ".legible", style: { "font-size": () => Math.max(12, 10 / zoom()) } },
@@ -284,8 +302,8 @@ function graphStyle(cy) {
       style: {
         opacity: 1,
         width: steadyWidth(2),
-        "line-color": color("accent"),
-        "target-arrow-color": color("accent"),
+        "line-color": (edge) => color(edge.data("change") || "accent"),
+        "target-arrow-color": (edge) => color(edge.data("change") || "accent"),
         "arrow-scale": 1.1,
         "z-index": 1,
       },
@@ -417,12 +435,12 @@ function fit(cy) {
     cy.zoom(Math.min((cy.width() / box.w) * FIT_SHARE, (cy.height() / box.h) * FIT_SHARE, 1.6));
     cy.center(shown);
   }
-  // Moves the graph aside if the legend would cover a part of it.
-  const legend = document.getElementById("legend");
-  const right = legend.offsetLeft + legend.offsetWidth + 16;
+  // Moves the graph aside if the views panel would cover a part of it.
+  const panel = document.getElementById("views");
+  const right = panel.offsetLeft + panel.offsetWidth + 16;
   const boxes = shown.nodes().map((node) => node.renderedBoundingBox());
-  const covered = boxes.filter((box) => box.x1 < right && box.y2 > legend.offsetTop);
-  if (!legend.offsetWidth || !covered.length) return;
+  const covered = boxes.filter((box) => box.x1 < right && box.y1 < panel.offsetTop + panel.offsetHeight);
+  if (!panel.offsetWidth || !covered.length) return;
   const missing = right - Math.min(...covered.map((box) => box.x1));
   const free = cy.width() - 16 - Math.max(...boxes.map((box) => box.x2));
   cy.panBy({ x: Math.max(Math.min(missing, free), 0), y: 0 });
