@@ -282,3 +282,27 @@ def test_compare(tmp_path):
     assert [commit["id"] for commit in list_versions(tmp_path, commit_id[:8])["commits"]] == [commit_id]
     assert list_versions(tmp_path, "TES", skip=1)["commits"] == versions["commits"][1:]
     assert list_versions(tmp_path, "nothing")["commits"] == []
+
+
+def test_base_is_newer(tmp_path):
+    def git(*arguments):
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+        command = ["git", "-C", tmp_path, *identity, *arguments]
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(message):
+        git("commit", "-q", "--allow-empty", "-m", message)
+        return git("rev-parse", "--short", "HEAD")
+
+    git("init", "-q", "-b", "main")
+    first, _, last = commit("first"), commit("second"), commit("last")
+    git("switch", "-q", "-c", "other", first)
+    other = commit("other")
+
+    def base_is_newer(base, compare):
+        return compare_graphs(tmp_path, base, compare)["compare"]["reversed"]
+
+    assert base_is_newer(last, first)
+    assert not base_is_newer(first, last)
+    assert not base_is_newer(last, last)
+    assert not base_is_newer(last, other)

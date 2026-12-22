@@ -14,12 +14,20 @@ HOST = "127.0.0.1"
 WEB_DIR = Path(__file__).parent / "web"
 
 
+def code_time() -> float:
+    return max(path.stat().st_mtime for path in Path(__file__).parent.rglob("*.py"))
+
+
+CODE_TIME = code_time()
+
+
 def create_server(folder: Path, port: int) -> ThreadingHTTPServer:
     """Return a server for WEB_DIR and the data of a project folder.
 
     /graph.json is the current graph, or a comparison with ?old=...&new=...
     /versions.json?search=...&skip=... lists the versions that can be compared.
     """
+    project = folder.resolve().name or str(folder.resolve())
     # Building a graph uses all of one processor, so do one at a time.
     lock = Lock()
 
@@ -31,13 +39,16 @@ def create_server(folder: Path, port: int) -> ThreadingHTTPServer:
             url = urlsplit(self.path)
             query = dict(parse_qsl(url.query))
             try:
+                # The page is always the newest one and would not fit to old code.
+                if url.path.endswith(".json") and code_time() != CODE_TIME:
+                    raise ValueError("CodeKnot was updated. Stop it with Ctrl+C and start it again.")
                 if url.path == "/graph.json":
                     with lock:
                         if "old" in query:
                             graph = compare_graphs(folder, query["old"], query.get("new"))
                         else:
                             graph = build_graph(folder)
-                    self.send_json({"project": folder.resolve().name, **graph})
+                    self.send_json({"project": project, **graph})
                 elif url.path == "/versions.json":
                     skip = int(query.get("skip", 0))
                     self.send_json(list_versions(folder, query.get("search", ""), skip))

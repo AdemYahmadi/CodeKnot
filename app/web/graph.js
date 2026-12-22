@@ -435,15 +435,6 @@ function fit(cy) {
     cy.zoom(Math.min((cy.width() / box.w) * FIT_SHARE, (cy.height() / box.h) * FIT_SHARE, 1.6));
     cy.center(shown);
   }
-  // Moves the graph aside if the views panel would cover a part of it.
-  const panel = document.getElementById("views");
-  const right = panel.offsetLeft + panel.offsetWidth + 16;
-  const boxes = shown.nodes().map((node) => node.renderedBoundingBox());
-  const covered = boxes.filter((box) => box.x1 < right && box.y1 < panel.offsetTop + panel.offsetHeight);
-  if (!panel.offsetWidth || !covered.length) return;
-  const missing = right - Math.min(...covered.map((box) => box.x1));
-  const free = cy.width() - 16 - Math.max(...boxes.map((box) => box.x2));
-  cy.panBy({ x: Math.max(Math.min(missing, free), 0), y: 0 });
 }
 
 // Connected nodes find their place by forces: all nodes repel each other, links
