@@ -90,3 +90,40 @@ def test_gitignored_files_are_left_out(tmp_path):
 
     graph = build_graph(tmp_path)
     assert {node["id"] for node in graph["nodes"]} == {".gitignore", "notes.txt"}
+
+
+def test_java_dependencies(tmp_path):
+    files = {
+        "src/main/java/org/shop/App.java": "package org.shop;\n"
+        "import java.util.List;\nimport org.shop.model.Item;\n"
+        "import static org.shop.util.Text.trim;\nimport org.shop.wild.*;\n"
+        "class App { List<Item> items; Helper h = Helper.of(); Card c; }\n",
+        "src/main/java/org/shop/Helper.java": "package org.shop;\n"
+        "// App\nclass Helper { class Card {} Card c; }\n",
+        "src/main/java/org/shop/List.java": "package org.shop;\nclass List {}\n",
+        "src/main/java/org/shop/Card.java": "package org.shop;\n"
+        "import org.shop.model.Item.Part;\nclass Card {}\n",
+        "src/main/java/org/shop/model/Item.java": "package org.shop.model;\n"
+        "public class Item { public static class Part {} }\n",
+        "src/main/java/org/shop/util/Text.java": "package org.shop.util;\n"
+        "public class Text {}\n",
+        "src/main/java/org/shop/wild/Used.java": "package org.shop.wild;\n",
+        "src/test/java/org/shop/AppTest.java": "package org.shop;\n"
+        "import org.shop.wild.*;\nclass AppTest { App app; Used used; }\n",
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    links = build_graph(tmp_path)["links"]
+    short = {(Path(link["from"]).stem, Path(link["to"]).stem) for link in links}
+    assert short == {
+        ("App", "Item"),
+        ("App", "Text"),
+        ("App", "Helper"),
+        ("App", "Card"),
+        ("Card", "Item"),
+        ("AppTest", "App"),
+        ("AppTest", "Used"),
+    }

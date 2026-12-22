@@ -22,6 +22,7 @@ def build_graph(folder: str | Path) -> dict:
         for file in files
     }
     links = {}
+    known = frozenset(files)
 
     analyzers = load_analyzers()
     for file in files:
@@ -30,7 +31,7 @@ def build_graph(folder: str | Path) -> dict:
         if analyzer is None:
             continue
         try:
-            result = analyzer.analyze(path, root, nodes.keys())
+            result = analyzer.analyze(path, root, known)
         except OSError as error:
             nodes[file]["meta"]["error"] = str(error)
             continue
