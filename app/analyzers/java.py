@@ -1,6 +1,5 @@
 """Java analyzer: finds imports and classes of the same package with Tree-sitter."""
 
-import os
 from collections import defaultdict
 from collections.abc import Set
 from functools import lru_cache
@@ -9,7 +8,7 @@ from pathlib import Path
 import tree_sitter_java
 from tree_sitter import Language, Parser, Query, QueryCursor
 
-from app.analyzers.base import Analyzer, file_graph
+from app.analyzers.base import Analyzer, closeness, file_graph
 
 JAVA = Language(tree_sitter_java.language())
 NAMES = Query(
@@ -98,7 +97,3 @@ def find_class(
     ]
     # Modules may contain the same class, so prefer the closest one.
     return max(matches, key=lambda match: closeness(match, file), default=None)
-
-
-def closeness(first: str, second: str) -> int:
-    return len(os.path.commonprefix([first.split("/"), second.split("/")]))

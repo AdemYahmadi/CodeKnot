@@ -127,3 +127,31 @@ def test_java_dependencies(tmp_path):
         ("AppTest", "App"),
         ("AppTest", "Used"),
     }
+
+
+def test_c_and_cpp_includes(tmp_path):
+    files = {
+        "src/main.c": '#include <stdio.h>\n#include <string.h>\n'
+        '#include "util.h"\n#include <lib/api.h>\n#ifdef X\n'
+        '#include "../data/table.inc"\n#endif\n// #include "string.h"\n',
+        "src/util.h": '#pragma once\n#include "missing.h"\n#include CONFIG\n',
+        "src/string.h": "",
+        "old/util.h": "",
+        "data/table.inc": "",
+        "include/lib/api.h": 'extern "C" {\n#include "types.hpp"\n}\n',
+        "include/lib/types.hpp": "",
+        "tests/test.cpp": '#include "lib/api.h"\nclass T {};\n',
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    graph = build_graph(tmp_path)
+    assert {tuple(link.values()) for link in graph["links"]} == {
+        ("src/main.c", "src/util.h", "include"),
+        ("src/main.c", "include/lib/api.h", "include"),
+        ("src/main.c", "data/table.inc", "include"),
+        ("include/lib/api.h", "include/lib/types.hpp", "include"),
+        ("tests/test.cpp", "include/lib/api.h", "include"),
+    }
