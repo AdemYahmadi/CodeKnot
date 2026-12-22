@@ -9,7 +9,13 @@
 </head>
 <body>
   <main id="graph"></main>
-  <aside id="details"></aside>
+  <aside>
+    <label>
+      <input type="checkbox" id="hide-unconnected">
+      Hide unconnected files (<span id="unconnected-count">0</span>)
+    </label>
+    <div id="details"></div>
+  </aside>
   <script src="vendor/cytoscape.min.js"></script>
   <script src="app.js"></script>
 </body>

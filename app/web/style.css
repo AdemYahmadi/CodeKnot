@@ -16,11 +16,17 @@ body {
   background: #f7f8fa;
 }
 
-#details {
+aside {
   width: 300px;
   padding: 20px;
   overflow-y: auto;
   border-left: 1px solid #d9dee5;
+}
+
+label {
+  display: block;
+  margin-bottom: 20px;
+  cursor: pointer;
 }
 
 #details h1 {
