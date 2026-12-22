@@ -1,0 +1,7 @@
+/* The graph fills the whole window. */
+html,
+body,
+#graph {
+  height: 100%;
+  margin: 0;
+}
