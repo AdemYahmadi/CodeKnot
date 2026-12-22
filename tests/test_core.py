@@ -135,6 +135,7 @@ def test_c_and_cpp_includes(tmp_path):
         '#include "util.h"\n#include <lib/api.h>\n#ifdef X\n'
         '#include "../data/table.inc"\n#endif\n// #include "string.h"\n',
         "src/util.h": '#pragma once\n#include "missing.h"\n#include CONFIG\n',
+        "src/util.c": '#include "util.h"\n#include "string.h"\n',
         "src/string.h": "",
         "old/util.h": "",
         "data/table.inc": "",
@@ -150,6 +151,9 @@ def test_c_and_cpp_includes(tmp_path):
     graph = build_graph(tmp_path)
     assert {tuple(link.values()) for link in graph["links"]} == {
         ("src/main.c", "src/util.h", "include"),
+        ("src/util.c", "src/util.h", "include"),
+        ("src/util.c", "src/string.h", "include"),
+        ("src/util.h", "src/util.c", "implemented_by"),
         ("src/main.c", "include/lib/api.h", "include"),
         ("src/main.c", "data/table.inc", "include"),
         ("include/lib/api.h", "include/lib/types.hpp", "include"),

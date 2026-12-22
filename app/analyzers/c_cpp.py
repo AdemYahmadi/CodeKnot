@@ -17,10 +17,9 @@ INCLUDES = Query(
     CPP, "(preproc_include path: [(string_literal) (system_lib_string)] @path)"
 )
 
-CPP_ENDINGS = {
-    ".cc", ".cpp", ".cxx", ".c++", ".hh", ".hpp", ".hxx", ".h++",
-    ".inl", ".ipp", ".tpp",
-}
+CPP_SOURCES = {".cc", ".cpp", ".cxx", ".c++"}
+CPP_HEADERS = {".hh", ".hpp", ".hxx", ".h++"}
+CPP_ENDINGS = CPP_SOURCES | CPP_HEADERS | {".inl", ".ipp", ".tpp"}
 
 # <string.h> means the system header, even if the project has its own string.h.
 # The list holds the C standard headers and the common POSIX ones.
@@ -57,7 +56,17 @@ class CCppAnalyzer(Analyzer):
         if path.suffix == ".h":
             is_cpp = is_mostly_cpp(project)
         language = "c++" if is_cpp else "c"
-        return file_graph(file, language, source, targets, "include")
+        graph = file_graph(file, language, source, targets, "include")
+
+        # A source file that includes the header of the same name implements it.
+        if path.suffix in CPP_SOURCES | {".c"}:
+            for target in sorted(targets):
+                header = Path(target)
+                if header.stem == path.stem and header.suffix in CPP_HEADERS | {".h"}:
+                    graph["links"].append(
+                        {"from": target, "to": file, "type": "implemented_by"}
+                    )
+        return graph
 
 
 def resolve(include: str, file: str, files: frozenset[str]) -> str | None:
