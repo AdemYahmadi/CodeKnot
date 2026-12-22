@@ -3,6 +3,16 @@
 const COLORS = ["#2f6fd0", "#d9822b", "#2b9a66", "#8e4ec6", "#c93c5a", "#1797a6"];
 const UNKNOWN_COLOR = "#9aa5b1";
 
+const LAYOUT = {
+  name: "cose",
+  animate: false,
+  nodeDimensionsIncludeLabels: true,
+  nodeRepulsion: () => 20000,
+  idealEdgeLength: () => 70,
+  componentSpacing: 110,
+  padding: 40,
+};
+
 const details = document.getElementById("details");
 
 // The only place that fetches data, so the desktop app can replace it later.
@@ -16,15 +26,7 @@ function drawGraph(graph) {
   const cy = cytoscape({
     container: document.getElementById("graph"),
     elements: toElements(graph),
-    layout: {
-      name: "cose",
-      animate: false,
-      nodeDimensionsIncludeLabels: true,
-      nodeRepulsion: () => 20000,
-      idealEdgeLength: () => 70,
-      componentSpacing: 110,
-      padding: 40,
-    },
+    layout: LAYOUT,
     maxZoom: 3,
     style: [
       {
@@ -50,6 +52,7 @@ function drawGraph(graph) {
           "curve-style": "bezier",
         },
       },
+      { selector: ".hidden", style: { display: "none" } },
       { selector: ".faded", style: { opacity: 0.15 } },
       { selector: ".selected", style: { "border-width": 4, "border-color": "#1f2933" } },
     ],
@@ -71,6 +74,18 @@ function drawGraph(graph) {
     if (event.target === cy) clear();
   });
   clear();
+
+  const unconnected = cy.nodes().filter((node) => node.degree() === 0);
+  const checkbox = document.getElementById("hide-unconnected");
+  const update = () => {
+    unconnected.toggleClass("hidden", checkbox.checked);
+    clear();
+    cy.elements().not(".hidden").layout(LAYOUT).run();
+  };
+  document.getElementById("unconnected-count").textContent = unconnected.length;
+  checkbox.addEventListener("change", update);
+  // Browsers may keep the box checked after a reload.
+  if (checkbox.checked) update();
 }
 
 function toElements(graph) {
