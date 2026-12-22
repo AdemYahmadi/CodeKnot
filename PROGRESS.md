@@ -27,7 +27,7 @@ taken. Stop with Ctrl+C.
 ## Roadmap
 
 - [x] 1. Python analyzer and clickable graph
-- [ ] 2. JavaScript (done), Java, C and C++
+- [ ] 2. JavaScript (done), Java (done), C and C++
 - [ ] 3. YAML, Dockerfile and Docker Compose
 - [ ] 4. Folder grouping, search and focus on one file
 - [ ] 5. Compare two branches or commits
@@ -37,5 +37,5 @@ taken. Stop with Ctrl+C.
 
 ## Next step
 
-Continue step 2: add analyzers for Java, C and C++, each as one new file in
+Continue step 2: add an analyzer for C and C++ as one new file in
 `app/analyzers/`.
