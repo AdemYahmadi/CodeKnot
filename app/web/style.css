@@ -1,7 +1,57 @@
-/* The graph fills the whole window. */
-html,
-body,
-#graph {
-  height: 100%;
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: flex;
+  height: 100vh;
   margin: 0;
+  color: #1f2933;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+
+#graph {
+  flex: 1;
+  min-width: 0;
+  background: #f7f8fa;
+}
+
+#details {
+  width: 300px;
+  padding: 20px;
+  overflow-y: auto;
+  border-left: 1px solid #d9dee5;
+}
+
+#details h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+#details h2 {
+  margin: 20px 0 4px;
+  font-size: 13px;
+}
+
+#details p {
+  margin: 0;
+  color: #52606d;
+}
+
+#details button {
+  display: block;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: #1d5fbf;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+#details button:hover {
+  text-decoration: underline;
 }
