@@ -1,10 +1,10 @@
-"""Command line entry point: python -m codeknot <folder>"""
+"""Command line entry point: python -m app <folder>"""
 
 import argparse
 import json
 from pathlib import Path
 
-from codeknot.core import build_graph
+from app.core import build_graph
 
 
 def main() -> None:

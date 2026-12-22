@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from codeknot.analyzers.base import Analyzer
+from app.analyzers.base import Analyzer
 
 
 class PythonAnalyzer(Analyzer):

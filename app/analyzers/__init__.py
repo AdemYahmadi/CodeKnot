@@ -1,6 +1,6 @@
 """Analyzers, one module per file type."""
 
-from codeknot.analyzers.base import Analyzer
+from app.analyzers.base import Analyzer
 
 
 def load_analyzers() -> list[Analyzer]:
