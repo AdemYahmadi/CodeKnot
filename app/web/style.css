@@ -365,6 +365,11 @@ main {
   background: var(--sidebar);
 }
 
+/* Copies the drawing to the screen pixel by pixel, without smoothing it again. */
+#graph canvas {
+  image-rendering: pixelated;
+}
+
 #legend {
   left: 16px;
   color: var(--secondary);

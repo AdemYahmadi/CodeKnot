@@ -11,6 +11,7 @@ async function loadGraph() {
 }
 
 function drawGraph(graph) {
+  preferSmoothEdges();
   const cy = cytoscape({
     container: byId("graph"),
     elements: toElements(graph),

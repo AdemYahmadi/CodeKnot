@@ -320,6 +320,16 @@ function followZoom(cy) {
   update();
 }
 
+// Chrome and Brave draw canvases on the graphics card, which leaves rough edges.
+// With this option they use the processor, which draws smoother circles and text.
+// It only works for canvases that are created afterwards.
+function preferSmoothEdges() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, options) {
+    return getContext.call(this, type, { willReadFrequently: true, ...options });
+  };
+}
+
 // Cytoscape keeps bitmaps of all elements and scales them to the current zoom,
 // which looks blurry. This draws the elements themselves. Only large graphs use
 // the bitmaps while they move, because they would not move smoothly otherwise.
@@ -346,6 +356,25 @@ function drawSharply(cy) {
       }
     };
   }
+  // Cytoscape rounds the size of its canvases down. With a page zoom like 110%,
+  // the browser then stretches them a little, which blurs everything.
+  const matchCanvasSize = renderer.matchCanvasSize;
+  renderer.matchCanvasSize = (container) => {
+    matchCanvasSize.call(renderer, container);
+    for (const canvas of renderer.data.canvases) {
+      for (const [side, length] of [["width", container.clientWidth], ["height", container.clientHeight]]) {
+        const pixels = Math.round(length * devicePixelRatio);
+        // Setting the size also clears the canvas.
+        if (canvas[side] !== pixels) canvas[side] = pixels;
+        canvas.style[side] = `${pixels / devicePixelRatio}px`;
+      }
+    }
+  };
+  // Cytoscape reuses the path of the selection ring and adds another circle to it
+  // with every redraw, until its edge looks jagged. This draws without stored paths.
+  renderer.usePaths = () => false;
+  cy.resize();
+
   cy.on("viewport", () => {
     if (cy.elements().length < 1000) return;
     moving = true;
