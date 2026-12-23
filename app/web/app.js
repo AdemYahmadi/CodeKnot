@@ -12,11 +12,17 @@ async function load(name) {
   return data;
 }
 
+async function readGraph(query) {
+  const graph = await load(`graph.json${query}`);
+  await darkenIcons(graph.nodes);
+  return graph;
+}
+
+// Returns a function that draws another graph instead.
 function drawGraph(graph) {
   preferSmoothEdges();
   const cy = cytoscape({
     container: byId("graph"),
-    elements: toElements(graph),
     layout: { name: "preset" },
     minZoom: 0.05,
     maxZoom: 3,
@@ -26,12 +32,18 @@ function drawGraph(graph) {
   followZoom(cy);
   drawSharply(cy);
 
-  const nodes = cy.nodes();
-  const unconnected = nodes.filter((node) => node.degree() === 0);
+  let nodes, unconnected, changes, mostUsed;
+  // Where the files are while going through the history, see arrangeCommit.
+  const places = {
+    true: { files: new Map(), folders: new Map(), bends: new Map() },
+    false: { files: new Map() },
+  };
+  const nameSides = new Map();
+  // What the places need to know about the other commits.
+  let otherCommits = { files: [], renames: new Map(), links: null };
+  let isShowing = false;
   const hideUnconnected = byId("hide-unconnected");
   const onlyChanges = byId("only-changes");
-  const changedLinks = cy.edges("[change]");
-  const changes = nodes.filter((node) => node.data("node").change).union(changedLinks.connectedNodes());
   const groupByFolder = byId("group-by-folder");
   const search = byId("search");
   const results = byId("results");
@@ -50,13 +62,26 @@ function drawGraph(graph) {
     if (focus !== "all") {
       hidden = nodes.not(selected).not(focusChoices[focus].find(selected));
     }
-    nodes.removeClass("hidden");
+    cy.nodes().removeClass("hidden");
+    const keepsPlaces = graph.commit && focus === "all";
+    if (keepsPlaces) arrangeCommit(cy, groupByFolder.checked, places[groupByFolder.checked], otherCommits);
     hidden.addClass("hidden");
     // Folders without visible files would stay behind as empty boxes.
     cy.nodes(".folder").forEach((folder) => {
       folder.toggleClass("hidden", folder.children().not(".hidden").empty());
     });
-    arrange(cy, groupByFolder.checked);
+    if (!keepsPlaces) arrange(cy, groupByFolder.checked);
+    else if (groupByFolder.checked) keepFolders(cy, places.true);
+    updateNames();
+  };
+  const updateNames = () => {
+    if (isShowing || !graph.commit) return;
+    if (groupByFolder.checked) nodes.removeClass("unnamed above left right");
+    else placeNames(cy, nameSides);
+  };
+  const fitGraph = () => {
+    if (graph.commit && focus === "all") fitArea(cy, places[groupByFolder.checked].area);
+    else fit(cy);
   };
 
   // What is highlighted while the pointer is not on a node.
@@ -74,6 +99,7 @@ function drawGraph(graph) {
         active.connectedEdges().addClass("lit");
       }
     });
+    updateNames();
   };
   const rest = (active, shown) => {
     resting = { active, shown };
@@ -88,14 +114,15 @@ function drawGraph(graph) {
     if (focus !== "all") {
       focus = "all";
       update();
+      if (graph.commit) fitGraph();
     }
     rest(null, null);
-    if (graph.compare) showDetails(...comparison(graph, nodes, open));
+    if (graph.compare || graph.commit) showDetails(...comparison(graph, nodes, open));
     else if (page.dataset.mode === "compare") showDetails(element("p", "Choose a base to see what changed since then."));
     else showDetails();
     cy.resize();
   };
-  const select = (node) => {
+  const select = (node, staysPut) => {
     search.value = "";
     selected = node;
     if (node.hasClass("hidden")) {
@@ -108,6 +135,7 @@ function drawGraph(graph) {
     // The panel may have taken the place of the node.
     cy.resize();
     const { x, y } = node.renderedPosition();
+    if (staysPut) return;
     if (x < 40 || y < 40 || x > cy.width() - 40 || y > cy.height() - 40) center(node);
   };
   const center = (node) => cy.animate({ center: { eles: node }, duration: 250 });
@@ -129,6 +157,8 @@ function drawGraph(graph) {
   cy.on("mouseover", ".file", ({ target }) => {
     byId("graph").style.cursor = "pointer";
     highlight({ active: target, shown: target.closedNeighborhood() });
+    // In crowded places there may be no room for the name in the graph.
+    byId("graph").title = target.hasClass("unnamed") ? fullName(target) : "";
   });
   cy.on("mouseout", ".file", () => {
     byId("graph").style.cursor = "";
@@ -145,10 +175,11 @@ function drawGraph(graph) {
     sessionStorage.setItem("folders", groupByFolder.checked ? "on" : "");
     setFolders(cy, nodes, groupByFolder.checked);
     update();
+    if (graph.commit) fitGraph();
   });
+  cy.on("namesize", updateNames);
 
   const users = (node) => node.incomers("node").length;
-  const mostUsed = nodes.filter((node) => users(node) > 1).sort((a, b) => users(b) - users(a)).slice(0, 10);
   const findFiles = () => {
     const text = search.value.trim().toLowerCase();
     const matches = text ? nodes.filter((node) => fullName(node).toLowerCase().includes(text)) : null;
@@ -195,7 +226,7 @@ function drawGraph(graph) {
   });
   document.addEventListener("modechange", () => {
     clear();
-    fit(cy);
+    fitGraph();
   });
 
   const zoomBy = (factor) => cy.zoom({
@@ -204,23 +235,62 @@ function drawGraph(graph) {
   });
   byId("zoom-in").addEventListener("click", () => zoomBy(1.3));
   byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.3));
-  byId("zoom-fit").addEventListener("click", () => fit(cy));
+  byId("zoom-fit").addEventListener("click", fitGraph);
   byId("theme").addEventListener("click", () => {
     page.dataset.theme = page.dataset.theme === "dark" ? "light" : "dark";
     localStorage.setItem("theme", page.dataset.theme);
     cy.style(graphStyle(cy));
   });
 
-  byId("project-size").textContent = `${graph.nodes.length} nodes, ${graph.links.length} links`;
-  hideUnconnected.parentElement.setAttribute("aria-label", `Hide unconnected (${unconnected.length})`);
-  // Browsers may keep the switches on after a reload.
-  if (!graph.compare) onlyChanges.checked = false;
-  showLegend(nodes);
-  clear();
+  const show = (next, history) => {
+    const isNextCommit = Boolean(graph.commit && next.commit);
+    isShowing = true;
+    if (next.commit) otherCommits = { ...history, links: otherCommits.links || next.links };
+    const selectedNode = isNextCommit && selected?.data("node");
+    graph = next;
+    focus = "all";
+    selected = null;
+    const fadePanel = isNextCommit && keepPanel();
+    let animateChange;
+    if (isNextCommit) {
+      animateChange = changeElements(cy, toElements(graph));
+    } else {
+      cy.scratch("isChanging", false);
+      cy.elements().stop(true).remove();
+      cy.add(toElements(graph));
+    }
+    nodes = cy.nodes(".file");
+    unconnected = nodes.filter((node) => node.degree() === 0);
+    changes = nodes.filter((node) => node.data("node").change).union(cy.edges("[change]").connectedNodes());
+    mostUsed = nodes.filter((node) => users(node) > 1).sort((a, b) => users(b) - users(a)).slice(0, 10);
+
+    const count = (values, name) => {
+      const { length } = values.filter((value) => value.change !== "removed");
+      return `${length} ${name}${length === 1 ? "" : "s"}`;
+    };
+    byId("project-size").textContent = `${count(graph.nodes, "node")}, ${count(graph.links, "link")}`;
+    hideUnconnected.parentElement.setAttribute("aria-label", `Hide unconnected (${unconnected.length})`);
+    // Browsers may keep the switches on after a reload.
+    if (!graph.compare) onlyChanges.checked = false;
+    showLegend(nodes);
+    clear();
+    setFolders(cy, nodes, groupByFolder.checked);
+    update();
+    if (graph.commit && !isNextCommit) fitGraph();
+    const isSelected = ({ id, renamedFrom }) => id === selectedNode.id
+      || renamedFrom === selectedNode.id || id === selectedNode.renamedFrom;
+    const same = selectedNode ? nodes.filter((node) => isSelected(node.data("node"))).first() : cy.collection();
+    if (same.nonempty() && !same.hasClass("hidden")) select(same, true);
+    isShowing = false;
+    updateNames();
+    if (!isNextCommit) return;
+    animateChange();
+    fadePanel();
+  };
   // Choosing other versions loads the page again.
   groupByFolder.checked = Boolean(sessionStorage.getItem("folders"));
-  setFolders(cy, nodes, groupByFolder.checked);
-  update();
+  show(graph);
+  return show;
 }
 
 function fullName(node) {
@@ -234,18 +304,42 @@ function showDetails(...content) {
   details.scrollTop = 0;
 }
 
+// Keeps the current content of the panel. The returned function fades it out
+// above the new content.
+function keepPanel() {
+  const layer = element("div", "", "fading");
+  const content = element("div", "");
+  details.querySelector(":scope > .fading")?.remove();
+  content.style.marginTop = `${-details.scrollTop}px`;
+  const kept = [...details.childNodes];
+  layer.setAttribute("aria-hidden", "true");
+  layer.inert = true;
+  return () => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    content.append(...kept);
+    layer.append(content);
+    layer.style.height = `${details.clientHeight}px`;
+    details.append(layer);
+    const remove = () => layer.remove();
+    layer.animate({ opacity: [1, 0] }, { duration: CHANGE_TIME, easing: "ease-in-out", fill: "forwards" })
+      .finished.then(remove, remove);
+  };
+}
+
 function showMessage(...content) {
   byId("message").replaceChildren(...content);
 }
 
-const CHANGES = { added: "A", changed: "M", removed: "D" };
+const CHANGES = { added: "A", changed: "M", removed: "D", renamed: "R" };
 
 function comparison({ links }, nodes, open) {
   const changed = nodes.filter((node) => node.data("node").change).sort((a, b) => a.id().localeCompare(b.id()));
   const chips = element("div", "", "chips");
   for (const change of Object.keys(CHANGES)) {
+    const count = changed.filter(`.${change}`).length;
+    if (change === "renamed" && !count) continue;
     const chip = element("span", ` ${change}`, `chip ${change}`);
-    chip.prepend(element("b", changed.filter(`.${change}`).length));
+    chip.prepend(element("b", count));
     chips.append(chip);
   }
   const count = (change) => links.filter((link) => link.change === change).length;
@@ -255,11 +349,12 @@ function comparison({ links }, nodes, open) {
     element("p", `Links: ${count("added")} added, ${count("removed")} removed`),
     ...(changed.length ? [heading("Files", "", changed.length)] : [element("p", "No file is different.")]),
     ...shown.map((node) => {
-      const { change, untracked } = node.data("node");
+      const { change, untracked, renamedFrom } = node.data("node");
       const button = item(node, untracked ? "untracked" : "", open);
       const badge = element("span", CHANGES[change], `badge ${change}`);
       badge.title = change;
       button.append(badge);
+      if (renamedFrom) button.append(element("span", `${renamedFrom} → ${node.id()}`, "renames"));
       return button;
     }),
     ...(changed.length > shown.length ? [element("p", "Search to find the other files.")] : []),
@@ -304,6 +399,8 @@ function showNode(node, { open, clear, focus, focusChoices, setFocus }) {
     element("h1", shortName(node.data("node"))),
     ...(kind === "file" ? [element("p", node.data("folder"))] : []),
     element("p", facts.join(", ")),
+    ...(node.data("node").renamedFrom
+      ? [element("p", `${node.data("node").renamedFrom} → ${node.id()}`, "renames")] : []),
     ...others.map(([key, value]) => element("p", `${key}: ${value}`)),
     choices,
     ...linkList("Depends on", "out", node.outgoers("edge"), (edge) => edge.target(), open),
@@ -347,7 +444,7 @@ function marker(node) {
   const result = element("i", "", "marker");
   result.style.setProperty("--color", `var(--${node.data("color")})`);
   result.style.setProperty("--icon", `url("${iconUrl(node.data("icon"))}")`);
-  result.style.setProperty("--light-icon", `url("${iconUrl(node.data("lightIcon"))}")`);
+  result.style.setProperty("--light-icon", `url("${lightIconUrl(node.data("lightIcon"))}")`);
   return result;
 }
 
@@ -360,7 +457,7 @@ function showLegend(nodes) {
     if (!names.has(color)) names.set(color, new Set());
     names.get(color).add(name);
   });
-  const last = ["config", "service", "image", "other", "changed", "added", "removed", "unchanged"];
+  const last = ["config", "service", "image", "other", "changed", "added", "removed", "renamed", "unchanged"];
   const colors = [...names.keys()].sort((a, b) =>
     last.indexOf(a) - last.indexOf(b) || a.localeCompare(b));
   byId("legend-entries").replaceChildren(...colors.map((color) => {
@@ -398,14 +495,14 @@ function startLegend() {
   }, true);
 }
 
-// Waits for versions.js.
+// Waits for versions.js and history.js.
 document.addEventListener("DOMContentLoaded", () => {
   startVersions();
   startLegend();
   byId("search-key").textContent = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
   showMessage(element("p", "Reading the project…"));
   // Text is measured and drawn on a canvas, which does not wait for the font.
-  Promise.all([load(`graph.json${location.search}`), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
+  Promise.all([readGraph(location.search), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
     .then(([graph]) => {
       if (!graph.project) throw new Error("CodeKnot was updated. Stop it with Ctrl+C and start it again.");
       byId("project-name").textContent = byId("project-name").title = document.title = graph.project;
@@ -413,7 +510,7 @@ document.addEventListener("DOMContentLoaded", () => {
         element("h1", "This folder is empty"),
         element("p", "Start CodeKnot with a folder that contains your project."),
       ]));
-      drawGraph(graph);
+      startHistory(graph, drawGraph(graph));
       if (graph.compare) showVersions(graph.compare);
     })
     .catch((error) => {

@@ -24,9 +24,17 @@ python -m pytest
 Pass any other project folder to see its graph. Use `--port` if port 8000 is
 taken. Stop with Ctrl+C.
 
-Reload the page to read the files again. In a git repository, open Compare on
-the left and choose two branches or commits to see what changed. The project itself is not
-touched. A renamed file counts as removed and added.
+Reload the page to read the files again.
+
+In a git repository, open Compare on the left and choose two branches or commits
+to see what changed. History goes through all commits with a slider, the arrow
+keys or Play (space bar). Marks above the slider show where files or links were added, marks
+below where some were removed. Point at a mark to see the commit. Changes between
+commits are animated. A merged branch is one step. The project itself is not
+touched.
+
+Renamed and moved files are found like git does it, by their similar content.
+If a file was renamed without git, run `git add` first.
 
 File icons come from [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme)
 (MIT) and are part of this repository, in `app/web/vendor/material-icon-theme`.
@@ -39,10 +47,10 @@ File icons come from [material-icon-theme](https://github.com/material-extension
 - [x] 4. Folder grouping, search and focus on one file
 - [x] Redesign of the web page
 - [x] 5. Compare two branches or commits
-- [ ] 6. History slider
+- [x] 6. History slider
 - [ ] 7. Desktop app
 - [ ] 8. More languages and file types
 
 ## Next step
 
-Step 6: history slider that shows the graph at earlier commits.
+Step 7: desktop app that shows the page in its own window.

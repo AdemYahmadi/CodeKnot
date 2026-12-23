@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from app.compare import compare_graphs, list_versions
 from app.core import build_graph
+from app.history import commit_graph, link_changes, list_history
 
 HOST = "127.0.0.1"
 WEB_DIR = Path(__file__).parent / "web"
@@ -24,7 +25,10 @@ CODE_TIME = code_time()
 def create_server(folder: Path, port: int) -> ThreadingHTTPServer:
     """Return a server for WEB_DIR and the data of a project folder.
 
-    /graph.json is the current graph, or a comparison with ?old=...&new=...
+    /graph.json is the current graph, a comparison with ?old=...&new=... or the
+    changes of one commit with ?commit=...
+    /history.json lists the commits from the oldest to the newest.
+    /links.json?commits=...,... tells which commits added or removed links.
     /versions.json?search=...&skip=... lists the versions that can be compared.
     """
     project = folder.resolve().name or str(folder.resolve())
@@ -46,9 +50,17 @@ def create_server(folder: Path, port: int) -> ThreadingHTTPServer:
                     with lock:
                         if "old" in query:
                             graph = compare_graphs(folder, query["old"], query.get("new"))
+                        elif "commit" in query:
+                            graph = commit_graph(folder, query["commit"])
                         else:
                             graph = build_graph(folder)
                     self.send_json({"project": project, **graph})
+                elif url.path == "/history.json":
+                    self.send_json(list_history(folder))
+                elif url.path == "/links.json":
+                    with lock:
+                        commits = query.get("commits", "").split(",")
+                        self.send_json({commit: link_changes(folder, commit) for commit in commits})
                 elif url.path == "/versions.json":
                     skip = int(query.get("skip", 0))
                     self.send_json(list_versions(folder, query.get("search", ""), skip))

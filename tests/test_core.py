@@ -5,6 +5,7 @@ import pytest
 
 from app.compare import compare_graphs, list_versions
 from app.core import build_graph
+from app.history import commit_graph, link_changes, list_history
 
 SAMPLE = Path(__file__).parent.parent / "examples" / "sample_python"
 
@@ -250,10 +251,10 @@ def test_compare(tmp_path):
         return nodes, links
 
     git("init", "-q", "-b", "main")
-    commit({"a.py": "import b\n", "b.py": "", "same.py": "import a\n"})
+    commit({"a.py": "import b\n", "b.py": "old = 1\n", "same.py": "import a\n"})
     git("switch", "-q", "-c", "feature")
     (tmp_path / "b.py").unlink()
-    commit({"a.py": "import c\n", "c.py": ""})
+    commit({"a.py": "import c\n", "c.py": "def new():\n    pass\n"})
 
     expected = (
         {"a.py": "changed", "b.py": "removed", "c.py": "added"},
@@ -277,7 +278,9 @@ def test_compare(tmp_path):
     assert {branch["name"] for branch in versions["branches"]} == {"main", "feature"}
     assert [commit["title"] for commit in versions["commits"]] == ["test", "test"]
     assert versions["commits"][0]["author"] == "test"
-    assert versions["commits"][0]["files"] == {"added": 1, "changed": 1, "removed": 1}
+    assert versions["commits"][0]["files"] == {
+        "added": 1, "changed": 1, "removed": 1, "renamed": 0,
+    }
     commit_id = versions["commits"][1]["id"]
     assert [commit["id"] for commit in list_versions(tmp_path, commit_id[:8])["commits"]] == [commit_id]
     assert list_versions(tmp_path, "TES", skip=1)["commits"] == versions["commits"][1:]
@@ -306,3 +309,66 @@ def test_base_is_newer(tmp_path):
     assert not base_is_newer(first, last)
     assert not base_is_newer(last, last)
     assert not base_is_newer(last, other)
+
+
+def test_history(tmp_path):
+    def git(*arguments):
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+        subprocess.run(["git", "-C", tmp_path, *identity, *arguments], check=True, capture_output=True)
+
+    assert list_history(tmp_path) == {"commits": [], "files": [], "renames": []}
+    git("init", "-q", "-b", "main")
+    (tmp_path / "a.py").write_text("")
+    git("add", "-A")
+    git("commit", "-m", "first")
+    (tmp_path / "a.py").write_text("import b\n")
+    (tmp_path / "b.py").write_text("")
+    git("add", "-A")
+    git("commit", "-m", "second")
+
+    (tmp_path / "a.py").write_text("")
+    git("commit", "-a", "-m", "third")
+
+    history = list_history(tmp_path)
+    first, second, third = history["commits"]
+    assert [first["title"], second["title"], third["title"]] == ["first", "second", "third"]
+    assert history["files"] == ["a.py", "b.py"]
+    assert (second["files"]["added"], third["files"]["added"], third["files"]["changed"]) == (1, 0, 1)
+    assert link_changes(tmp_path, second["id"]) == {"added": True, "removed": False}
+    assert link_changes(tmp_path, third["id"]) == {"added": False, "removed": True}
+    graphs = [commit_graph(tmp_path, commit["id"]) for commit in (first, second)]
+    changes = [{node["id"]: node["change"] for node in graph["nodes"]} for graph in graphs]
+    assert changes == [{"a.py": "added"}, {"a.py": "changed", "b.py": "added"}]
+    assert [link["change"] for link in graphs[1]["links"]] == ["added"]
+
+
+def test_renamed_file(tmp_path):
+    def git(*arguments):
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+        subprocess.run(["git", "-C", tmp_path, *identity, *arguments], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    (tmp_path / "main.py").write_text("import helper\n")
+    (tmp_path / "helper.py").write_text("def helper():\n    return 1\n")
+    git("add", "-A")
+    git("commit", "-m", "first")
+    (tmp_path / "lib").mkdir()
+    git("mv", "helper.py", "lib/tools.py")
+    (tmp_path / "main.py").write_text("import lib.tools\n")
+
+    def check(graph):
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        assert {name: node["change"] for name, node in nodes.items()} == {
+            "main.py": "changed", "lib/tools.py": "renamed",
+        }
+        assert nodes["lib/tools.py"]["renamedFrom"] == "helper.py"
+        assert graph["links"] == [{"from": "main.py", "to": "lib/tools.py", "type": "import"}]
+
+    check(compare_graphs(tmp_path, "main"))
+    git("commit", "-a", "-m", "second")
+    history = list_history(tmp_path)
+    commit = history["commits"][1]
+    check(commit_graph(tmp_path, commit["id"]))
+    assert commit["files"] == {"added": 0, "removed": 0, "renamed": 1, "changed": 1}
+    assert history["renames"] == [["helper.py", "lib/tools.py"]]
+    assert link_changes(tmp_path, commit["id"]) == {"added": False, "removed": False}

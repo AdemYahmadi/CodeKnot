@@ -37,8 +37,9 @@
   --other: #6d6d7a;
   --added: #3ddc97;
   --changed: #ffb454;
+  --renamed: #56b4ff;
   --removed: #ff5c5c;
-  --unchanged: #4a4a57;
+  --unchanged: #6f6f82;
 }
 
 :root[data-theme="light"] {
@@ -67,8 +68,9 @@
   --other: #8d8d9b;
   --added: #178f5c;
   --changed: #b87413;
+  --renamed: #1f78d8;
   --removed: #cf3030;
-  --unchanged: #c2c2cc;
+  --unchanged: #9a9aa8;
 }
 
 * {
@@ -695,6 +697,18 @@ kbd {
   white-space: nowrap;
 }
 
+#details .renames,
+.item .renames {
+  color: var(--secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.item .renames {
+  grid-column: 2 / -1;
+}
+
 .item .note {
   margin-left: 8px;
   color: var(--secondary);
@@ -712,6 +726,11 @@ kbd {
   display: flex;
   margin-bottom: 12px;
   gap: 6px;
+}
+
+.chips:has(.renamed) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
 
 .chip {
@@ -750,6 +769,10 @@ kbd {
   --change: var(--removed);
 }
 
+.renamed {
+  --change: var(--renamed);
+}
+
 .marker {
   width: 18px;
   height: 18px;
@@ -761,6 +784,147 @@ kbd {
 
 :root[data-theme="light"] .marker {
   background-image: var(--light-icon);
+}
+
+/* History bar */
+
+#history {
+  z-index: 1;
+  display: none;
+  height: 56px;
+  padding: 0 16px 0 12px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  background: var(--sidebar);
+}
+
+[data-mode="history"] #history {
+  display: flex;
+}
+
+.play {
+  fill: currentColor;
+}
+
+.playing .play,
+:not(.playing) > svg > .pause {
+  display: none;
+}
+
+.commit {
+  display: flex;
+  width: 320px;
+  min-width: 120px;
+  margin: 0 16px 0 8px;
+  flex-direction: column;
+}
+
+.commit .hash {
+  flex: none;
+}
+
+#commit-title,
+#commit-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#commit-note,
+#history-position {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+#history-position {
+  min-width: 72px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.timeline {
+  position: relative;
+  height: 32px;
+  min-width: 80px;
+  flex: 1;
+}
+
+/* The thumb is 14 pixels wide, so its middle starts 7 pixels from the edge. */
+#history-marks {
+  position: absolute;
+  left: 7px;
+  width: calc(100% - 14px);
+  height: 100%;
+  overflow: visible;
+}
+
+#history-marks path {
+  stroke-linecap: butt;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+#marks-added {
+  stroke: var(--added);
+  transform: scaleY(0.19);
+}
+
+#marks-removed {
+  stroke: var(--removed);
+  transform: translateY(0.81px) scaleY(0.19);
+}
+
+#history-slider {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--accent) calc(7px + (100% - 14px) * var(--done, 1)), var(--control) 0) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+
+#history-slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+#history-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+#mark-tip {
+  position: absolute;
+  bottom: calc(100% + 16px);
+  width: max-content;
+  max-width: 340px;
+  padding: 8px 12px;
+  pointer-events: none;
+}
+
+#mark-tip p {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+#mark-tip span {
+  color: var(--change);
+}
+
+#history-slider:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* Graph */
@@ -784,8 +948,26 @@ main {
   background: var(--sidebar);
 }
 
+/* What the last commit showed, while it fades out. */
+canvas.fading {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#details > .fading {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 16px 20px;
+  background: var(--sidebar);
+  overflow: hidden;
+}
+
 /* Copies the drawing to the screen pixel by pixel, without smoothing it again. */
-#graph canvas {
+#graph canvas,
+canvas.fading {
   image-rendering: pixelated;
 }
 
@@ -888,6 +1070,10 @@ main {
   .version {
     width: auto;
     flex: 1 1 200px;
+  }
+
+  .commit {
+    width: 200px;
   }
 
   #details {
