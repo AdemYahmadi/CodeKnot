@@ -12,7 +12,10 @@ from app.core import build_graph, find_analyzer, is_project_file
 
 
 def list_history(folder: str | Path) -> dict:
-    """Return the commits that changed the folder, oldest first.
+    """Return the commits of the project, oldest first.
+
+    If the folder is only a part of a repository, commits that did not change it
+    are left out.
 
     The "files" of a commit are the numbers of files that it changed. The other
     "files" are all that ever existed, and "renames" are their old and new paths.
@@ -20,16 +23,20 @@ def list_history(folder: str | Path) -> dict:
     Merged branches count as one commit. Otherwise files would appear and
     disappear between the commits of branches that were worked on in parallel.
     """
+    root = Path(folder).resolve()
+    # Even with the path of the whole repository, git would leave out empty commits.
+    paths = ["--", "."] if git(root, "rev-parse", "--show-prefix").strip() else []
     output = git(
-        Path(folder).resolve(), "-c", "core.quotePath=false", "-c", "log.showRoot=true",
+        root, "-c", "core.quotePath=false", "-c", "log.showRoot=true",
         "log", "--no-show-signature", "--first-parent", "--reverse",
         "--name-status", "--find-renames", "--diff-merges=first-parent", "--relative",
-        f"--date={DATE_FORMAT}", "--format=%x00%H%x09%ad%x09%an%x09%s", "HEAD", "--", ".",
+        f"--date={DATE_FORMAT}", "--format=%x00%H%x09%ad%x09%an%x09%s%x00%b%x00", "HEAD", *paths,
     )
     commits, files, renames = [], set(), []
-    for entry in output.decode(errors="replace").split("\0")[1:]:
-        header, _, changes = entry.partition("\n")
+    entries = output.decode(errors="replace").split("\0")[1:]
+    for header, body, changes in zip(entries[::3], entries[1::3], entries[2::3]):
         commit = dict(zip(("id", "date", "author", "title"), header.split("\t", 3)))
+        commit["body"] = body.strip()
         statuses = []
         for line in filter(None, changes.split("\n")):
             status, *paths = line.split("\t")

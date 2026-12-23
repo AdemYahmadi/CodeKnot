@@ -65,10 +65,11 @@ function showVersions(details) {
     button.querySelector(".hash").textContent = version ? shortId(id || (isCommit ? version : "")) : "";
     button.querySelector(".message").textContent = message;
     button.querySelector(".date").textContent = date || "";
-    button.title = [name, message].filter(Boolean).join("\n");
   }
-  byId("base-newer").hidden = !versionDetails.reversed;
-  byId("only-changes").disabled = !versions.old;
+  const { reversed, isSame } = versionDetails;
+  byId("base-newer").hidden = !reversed || isSame;
+  byId("same-versions").hidden = !isSame;
+  byId("only-changes").disabled = !versions.old || isSame;
   // The older side of a comparison is always a branch or commit.
   byId("swap-versions").disabled = !versions.old || !versions.new;
 }
@@ -111,9 +112,10 @@ function openPicker(side) {
 }
 
 function placePicker() {
-  const { left, bottom } = versionButtons[picking].getBoundingClientRect();
+  const { left } = versionButtons[picking].getBoundingClientRect();
+  const { bottom } = versionButtons[picking].parentElement.getBoundingClientRect();
   picker.style.left = `${Math.max(8, Math.min(left, innerWidth - picker.offsetWidth - 8))}px`;
-  picker.style.top = `${Math.max(8, Math.min(bottom + 4, innerHeight - picker.offsetHeight - 8))}px`;
+  picker.style.top = `${Math.max(8, Math.min(bottom + 8, innerHeight - picker.offsetHeight - 8))}px`;
 }
 
 function closePicker() {

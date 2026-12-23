@@ -10,7 +10,8 @@
   font-weight: 600;
 }
 
-/* The graph reads these colors too, see graph.js. */
+/* The graph reads these colors too, see graph.js. Orange and red only mean
+   changed and removed. Green means added, or Python where nothing is compared. */
 :root {
   color-scheme: dark;
   --canvas: #0e0e11;
@@ -18,22 +19,27 @@
   --border: #2a2a33;
   --hover: #22222a;
   --control: #34343f;
+  --floating: rgb(23 23 28 / 0.86);
+  --menu: #17171c;
+  --shadow: 0 6px 20px rgb(0 0 0 / 0.32);
   --text: #f4f4f6;
   --secondary: #b9b9c4;
   --faint: #8d8d9b;
-  --accent: #9d85ff;
+  --accent: #ededf0;
   --edge: #55556a;
   --idle-lines: 0.4;
   --area: #17171c;
   --circle: #22222a;
+  --javascript: #f7df1e;
+  --python: #56c46b;
   --language-1: #4da3ff;
-  --language-2: #ff7eb6;
-  --language-3: #4fd8eb;
-  --language-4: #ff8a65;
-  --language-5: #d6e264;
-  --config: #ffb454;
-  --service: #3ddc97;
-  --image: #b68cff;
+  --language-2: #d2a679;
+  --language-3: #efe6b8;
+  --language-4: #96705a;
+  --language-5: #b8657f;
+  --config: #a39b90;
+  --service: #ff7eb6;
+  --image: #3fd5ee;
   --other: #6d6d7a;
   --added: #3ddc97;
   --changed: #ffb454;
@@ -49,22 +55,27 @@
   --border: #dcdce2;
   --hover: #e6e6eb;
   --control: #cfcfd8;
+  --floating: rgb(255 255 255 / 0.86);
+  --menu: #ffffff;
+  --shadow: 0 6px 20px rgb(20 20 40 / 0.12);
   --text: #1d1d22;
   --secondary: #4d4d58;
   --faint: #6a6a76;
-  --accent: #6d50e0;
+  --accent: #1d1d22;
   --edge: #a2a2b2;
   --idle-lines: 0.25;
   --area: #f0f0f4;
   --circle: #ffffff;
+  --javascript: #a88b00;
+  --python: #2e8b3d;
   --language-1: #1f78d8;
-  --language-2: #cf3f82;
-  --language-3: #128a9c;
-  --language-4: #c9532c;
-  --language-5: #7c8716;
-  --config: #b87413;
-  --service: #178f5c;
-  --image: #7d4fd6;
+  --language-2: #8a5f3c;
+  --language-3: #5c5148;
+  --language-4: #b08968;
+  --language-5: #96566f;
+  --config: #857d72;
+  --service: #cf3f82;
+  --image: #009fb5;
   --other: #8d8d9b;
   --added: #178f5c;
   --changed: #b87413;
@@ -145,11 +156,42 @@ svg {
   place-items: center;
   border-radius: 4px;
   color: var(--secondary);
+  transition: background 0.15s, color 0.15s;
 }
 
 .icon-button:hover {
   background: var(--hover);
   color: var(--text);
+}
+
+/* Everything that floats above the page looks the same. */
+.panel,
+.popover,
+[data-tip]::after {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--floating);
+  box-shadow: var(--shadow);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.popover {
+  z-index: 3;
+  transition: opacity 0.15s ease-out, translate 0.15s ease-out, display 0.15s allow-discrete;
+}
+
+.popover[hidden] {
+  opacity: 0;
+  pointer-events: none;
+  translate: 0 -4px;
+}
+
+@starting-style {
+  .popover:not([hidden]) {
+    opacity: 0;
+    translate: 0 -4px;
+  }
 }
 
 /* Names of icon buttons, shown at the side given by data-tip. */
@@ -161,15 +203,12 @@ svg {
   position: absolute;
   z-index: 2;
   padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--sidebar);
   color: var(--text);
   content: attr(aria-label);
   font-size: 12px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.1s;
+  transition: opacity 0.15s;
   white-space: nowrap;
 }
 
@@ -274,8 +313,14 @@ header {
   font-size: 12px;
 }
 
-#theme {
-  justify-self: end;
+[data-mode="graph"] #toggle-panel {
+  display: none;
+}
+
+.header-buttons {
+  display: flex;
+  justify-content: end;
+  gap: 4px;
 }
 
 #stage {
@@ -298,14 +343,6 @@ kbd {
   font: inherit;
   font-size: 12px;
   pointer-events: none;
-}
-
-.popover {
-  z-index: 3;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--sidebar);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
 }
 
 #results {
@@ -372,27 +409,47 @@ kbd {
 /* Compare bar */
 
 #compare {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 0;
+  left: 0;
   display: none;
-  padding: 8px 12px 8px 16px;
-  flex: none;
+  width: max-content;
+  margin: 0 auto;
+  max-width: calc(100% - 24px);
+  flex-direction: column;
   align-items: center;
   gap: 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--sidebar);
 }
 
 [data-mode="compare"] #compare {
   display: flex;
 }
 
-#only-changes-row {
-  margin-left: 8px;
-  gap: 8px;
-  white-space: nowrap;
+#compare .panel {
+  position: static;
 }
 
-#close-compare {
-  margin-left: auto;
+#compare div.panel {
+  display: flex;
+  max-width: 100%;
+  padding: 4px;
+  align-items: center;
+  gap: 4px;
+}
+
+#compare p {
+  padding: 3px 12px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+#only-changes-row {
+  margin: 0 8px;
+  font-size: 13px;
+  gap: 8px;
+  white-space: nowrap;
 }
 
 .icon-button:disabled {
@@ -405,17 +462,16 @@ kbd {
 }
 
 .version {
+  position: relative;
   display: flex;
-  width: 320px;
   min-width: 0;
-  height: 48px;
+  max-width: 260px;
+  height: 32px;
   padding: 0 10px;
-  flex-direction: column;
-  justify-content: center;
-  border: 1px solid var(--border);
+  align-items: center;
   border-radius: 4px;
-  background: var(--canvas);
-  text-align: left;
+  gap: 8px;
+  transition: background 0.15s;
 }
 
 .line {
@@ -425,19 +481,13 @@ kbd {
   gap: 8px;
 }
 
-.line :empty {
+.line :empty,
+.version :empty {
   display: none;
 }
 
-.version .hash,
-.version .date {
+.version .hash {
   flex: none;
-}
-
-#base-newer {
-  margin: 0 0 0 16px;
-  color: var(--secondary);
-  white-space: nowrap;
 }
 
 .version:hover {
@@ -445,7 +495,65 @@ kbd {
 }
 
 .version[aria-expanded="true"] {
-  border-color: var(--accent);
+  background: var(--control);
+}
+
+/* Message and date of a version. */
+.tip {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  width: max-content;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--menu);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  line-height: 18px;
+  opacity: 0;
+  pointer-events: none;
+  text-align: left;
+  transition: opacity 0.15s;
+}
+
+.tip span {
+  display: block;
+}
+
+.tip .message {
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.version:hover .tip,
+.version:focus-visible .tip {
+  opacity: 1;
+  transition-delay: 0.3s;
+}
+
+.commit:hover .tip {
+  opacity: 1;
+  transition-delay: 0.3s;
+}
+
+.commit .tip {
+  top: auto;
+  bottom: calc(100% + 20px);
+}
+
+#commit-message {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 16;
+  white-space: pre-line;
+}
+
+.version[aria-expanded="true"] .tip {
+  display: none;
 }
 
 .side,
@@ -540,7 +648,7 @@ kbd {
   height: var(--row);
   margin: 0;
   padding: 18px 8px 0;
-  background: var(--sidebar);
+  background: var(--menu);
   color: var(--secondary);
   font-size: 12px;
   font-weight: 600;
@@ -560,6 +668,7 @@ kbd {
   column-gap: 12px;
   grid-template-columns: minmax(0, 1fr) auto;
   scroll-snap-align: start;
+  transition: background 0.15s;
 }
 
 .version-option:hover {
@@ -619,8 +728,9 @@ kbd {
 
 #details {
   position: relative;
+  --edge: 20px;
   width: 300px;
-  padding: 16px 20px;
+  padding: 16px var(--edge);
   flex: none;
   border-left: 1px solid var(--border);
   background: var(--sidebar);
@@ -637,8 +747,26 @@ kbd {
   padding-right: 28px;
 }
 
+/* The headers of the groups stick to the edges of the panel. */
+#details:has(.group),
+#details:has(.group) > .fading {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Keeps files that get the focus from staying behind the headers. */
+#details:has(.group) {
+  scroll-padding: 144px 0;
+}
+
 #details p {
   color: var(--secondary);
+}
+
+#details:has(.group) > p:first-child,
+#details:has(.group) > .fading p:first-child {
+  margin: 0;
+  padding: 14px 0 12px;
 }
 
 #details h2 {
@@ -716,45 +844,76 @@ kbd {
 
 .link {
   color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .link:hover {
-  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
-.chips {
+.group {
+  --height: 36px;
+  position: sticky;
+  z-index: 1;
+  top: calc(var(--above) * var(--height));
+  bottom: calc(var(--below) * var(--height));
+}
+
+#details .group {
+  height: var(--height);
+  margin: 0 calc(-1 * var(--edge));
+  border-top: 1px solid var(--border);
+  background: var(--sidebar);
+}
+
+.group button {
   display: flex;
-  margin-bottom: 12px;
-  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--edge);
+  align-items: center;
+  font-weight: inherit;
 }
 
-.chips:has(.renamed) {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.group button:hover {
+  background: var(--hover);
 }
 
-.chip {
-  padding: 2px 8px;
-  flex: 1;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--secondary);
-  font-size: 12px;
-  text-align: center;
-  white-space: nowrap;
+.group button:focus-visible {
+  outline-offset: -2px;
 }
 
-.chip b,
-.badge {
+#details .group svg {
+  margin: 0 8px 0 -4px;
+  transition: rotate 0.15s;
+}
+
+.group [aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+
+.group .count {
+  margin-left: auto;
   color: var(--change);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
-.badge {
-  width: 20px;
+.group-files {
+  padding: 2px 0 10px;
+}
+
+.changed-file {
+  grid-template-columns: 28px minmax(0, max-content) minmax(56px, 1fr) auto;
+}
+
+/* Long folders lose their beginning, the end says more. */
+.changed-file .folder {
   margin-left: 8px;
-  text-align: center;
+  color: var(--secondary);
+  direction: rtl;
+  font-size: 12px;
+  text-align: left;
 }
 
 .added {
@@ -786,26 +945,63 @@ kbd {
   background-image: var(--light-icon);
 }
 
-/* History bar */
+/* History player */
 
 #history {
   z-index: 1;
+  /* In the middle, but without covering the controls in the corners. */
+  right: max(118px, 50% - 440px);
+  left: max(var(--tools-width) + 24px, 50% - 440px);
   display: none;
   height: 56px;
-  padding: 0 16px 0 12px;
-  flex: none;
+  padding: 0 16px 0 10px;
   align-items: center;
   gap: 4px;
-  border-top: 1px solid var(--border);
-  background: var(--sidebar);
 }
 
 [data-mode="history"] #history {
   display: flex;
 }
 
+@container (max-width: 940px) {
+  #history {
+    right: max(12px, 50% - 440px);
+    bottom: 56px;
+    left: max(12px, 50% - 440px);
+  }
+}
+
+#play-history {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  margin: 0 2px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--canvas);
+  transition: opacity 0.15s;
+}
+
+#play-history:hover svg {
+  opacity: 0.75;
+}
+
+#play-history:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+#play-history:focus-visible {
+  outline-offset: 2px;
+}
+
 .play {
   fill: currentColor;
+  /* A triangle in a circle looks centered a little further right. */
+  translate: 0.5px;
 }
 
 .playing .play,
@@ -814,10 +1010,11 @@ kbd {
 }
 
 .commit {
+  position: relative;
   display: flex;
-  width: 320px;
-  min-width: 120px;
-  margin: 0 16px 0 8px;
+  width: 240px;
+  min-width: 100px;
+  margin: 0 12px 0 8px;
   flex-direction: column;
 }
 
@@ -839,42 +1036,57 @@ kbd {
 }
 
 #history-position {
-  min-width: 72px;
+  min-width: 60px;
+  margin-left: 6px;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
 }
 
+/* One bar per commit. The slider above them is invisible, and its thumb is as
+   wide as the space of one bar. */
 .timeline {
+  --space: 8px;
+  --bar: 8px;
   position: relative;
   height: 32px;
   min-width: 80px;
   flex: 1;
 }
 
-/* The thumb is 14 pixels wide, so its middle starts 7 pixels from the edge. */
-#history-marks {
+#activity {
   position: absolute;
-  left: 7px;
-  width: calc(100% - 14px);
+  width: 100%;
   height: 100%;
-  overflow: visible;
 }
 
-#history-marks path {
-  stroke-linecap: butt;
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
+#bars-other {
+  fill: var(--unchanged);
 }
 
-#marks-added {
-  stroke: var(--added);
-  transform: scaleY(0.19);
+#bars-added {
+  fill: var(--added);
 }
 
-#marks-removed {
-  stroke: var(--removed);
-  transform: translateY(0.81px) scaleY(0.19);
+#bars-removed {
+  fill: var(--removed);
+}
+
+#bar-current {
+  fill: var(--accent);
+}
+
+#activity path {
+  stroke: none;
+}
+
+#playhead {
+  position: absolute;
+  left: calc(var(--center, 1) * 100% - max(var(--bar), 8px) / 2);
+  width: max(var(--bar), 8px);
+  height: 100%;
+  border-radius: 3px;
+  background: var(--control);
 }
 
 #history-slider {
@@ -884,41 +1096,51 @@ kbd {
   margin: 0;
   appearance: none;
   border-radius: 4px;
-  background: linear-gradient(to right, var(--accent) calc(7px + (100% - 14px) * var(--done, 1)), var(--control) 0) center / 100% 4px no-repeat;
+  background: none;
   cursor: pointer;
 }
 
 #history-slider::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
+  width: var(--space);
+  height: 32px;
   appearance: none;
-  border-radius: 50%;
-  background: var(--text);
+  background: none;
 }
 
 #history-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: var(--space);
+  height: 32px;
   border: 0;
-  border-radius: 50%;
-  background: var(--text);
+  background: none;
 }
 
-#mark-tip {
+#mark-tip,
+#link-tip {
   position: absolute;
-  bottom: calc(100% + 16px);
   width: max-content;
   max-width: 340px;
   padding: 8px 12px;
+  background: var(--menu);
   pointer-events: none;
 }
 
-#mark-tip p {
+#mark-tip {
+  bottom: calc(100% + 16px);
+}
+
+#mark-tip p,
+#link-tip p {
   color: var(--secondary);
   font-size: 12px;
 }
 
-#mark-tip span {
+#link-tip b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+#mark-tip span,
+#link-tip span {
   color: var(--change);
 }
 
@@ -930,7 +1152,9 @@ kbd {
 /* Graph */
 
 main {
+  --tools-width: 176px;
   position: relative;
+  container-type: inline-size;
   min-width: 0;
   flex: 1;
 }
@@ -943,9 +1167,6 @@ main {
 .panel {
   position: absolute;
   bottom: 12px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--sidebar);
 }
 
 /* What the last commit showed, while it fades out. */
@@ -960,7 +1181,7 @@ canvas.fading {
   top: 0;
   left: 0;
   width: 100%;
-  padding: 16px 20px;
+  padding: 16px var(--edge);
   background: var(--sidebar);
   overflow: hidden;
 }
@@ -995,12 +1216,21 @@ canvas.fading {
 }
 
 #legend h2 {
-  margin: 0 0 4px;
+  margin: 14px 0 6px;
   color: var(--secondary);
   font-size: 12px;
 }
 
-#legend-entries div {
+#legend h2:first-child {
+  margin-top: 0;
+}
+
+.entries {
+  display: grid;
+  gap: 4px;
+}
+
+.entries div {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1009,17 +1239,20 @@ canvas.fading {
 .tools {
   left: 12px;
   display: flex;
+  width: var(--tools-width);
   padding: 4px;
   gap: 4px;
 }
 
 .tools [data-tip]::after {
   left: 0;
+  content: attr(data-hint);
 }
 
-/* The checkbox covers its icon and stays invisible. */
+/* The checkbox covers its label and stays invisible. */
 .tools input {
   position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   margin: 0;
@@ -1028,21 +1261,54 @@ canvas.fading {
   cursor: pointer;
 }
 
+.tools label {
+  height: 24px;
+  flex: auto;
+  border-radius: 4px;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 24px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.tools label:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tools label,
+.item {
+  transition: background 0.15s, color 0.15s;
+}
+
 .tools label:has(:checked) {
   background: var(--control);
-  color: var(--accent);
+  color: var(--text);
+}
+
+.ring,
+.link-line {
+  flex: none;
+  stroke: var(--color);
+  stroke-linecap: butt;
+  stroke-width: 2;
 }
 
 .ring {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border: 2px solid var(--color);
-  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  fill: var(--circle);
 }
 
-.ring.removed {
-  border-style: dashed;
+.link-line {
+  width: 32px;
+  height: 16px;
+}
+
+.link-line .arrow {
+  fill: var(--color);
+  stroke: none;
 }
 
 .zoom {
@@ -1063,30 +1329,13 @@ canvas.fading {
     display: none;
   }
 
-  #compare {
-    flex-wrap: wrap;
-  }
-
-  .version {
-    width: auto;
-    flex: 1 1 200px;
-  }
-
   .commit {
     width: 200px;
   }
 
   #details {
+    --edge: 12px;
     width: 240px;
-    padding: 16px 12px;
-  }
-
-  .chips {
-    gap: 4px;
-  }
-
-  .chip {
-    padding: 2px 0;
   }
 }
 
