@@ -9,6 +9,8 @@ const FIT_SHARE = 0.85;
 const FOLDER_OPACITY = 0.042;
 // Below this zoom, nodes are plain dots.
 const ICONS_FROM = 0.5;
+// Below this zoom, only the names of important nodes are visible.
+const NAMES_FROM = 0.75;
 // Up to this number of nodes, all names are visible at once.
 const NAMES_FIT = 130;
 
@@ -23,6 +25,7 @@ function toElements(graph) {
   const degrees = countBy(graph.links.flatMap((link) => [link.from, link.to]));
   const keyDegree = Object.values(degrees).sort((a, b) => b - a)[Math.min(11, Math.ceil(graph.nodes.length / 10))];
 
+  const hasChanges = Boolean(graph.compare || graph.commit);
   // Names of changed files are always visible, unless there are too many.
   const showsChanges = graph.nodes.filter((node) => node.change).length <= 24;
 
@@ -36,8 +39,8 @@ function toElements(graph) {
         name: shorten(name),
         title: path,
         label: path === name ? shorten(name) : path,
-        // A comparison needs the colors for the changes.
-        color: graph.compare ? node.change || "unchanged" : colorName(node, ranking),
+        // Comparisons and commits need the colors for the changes.
+        color: hasChanges ? node.change || "unchanged" : colorName(node, ranking),
         icon: iconName(node),
         lightIcon: iconName(node, MATERIAL_ICONS.light) || iconName(node),
         size: degree ? Math.min(17 + 5 * Math.sqrt(degree), 36) : 16,
@@ -50,7 +53,7 @@ function toElements(graph) {
         "file",
         degree >= Math.max(keyDegree || 0, 3) || (node.change && showsChanges) ? "key" : "",
         degree || node.change ? "" : "loose",
-        node.change || (graph.compare ? "unchanged" : ""),
+        node.change || (hasChanges ? "unchanged" : ""),
       ].join(" "),
     };
   });
@@ -132,6 +135,12 @@ function textWidth(text, size, weight) {
   return Math.ceil(textMeasure.measureText(text).width);
 }
 
+// Important names keep a readable size on the screen when zoomed out.
+function nameSize(node, zoom) {
+  if (node.hasClass("legible") && !node.hasClass("active")) return Math.max(12, 10 / zoom);
+  return node.hasClass("active") || node.hasClass("key") ? Math.max(12, 11 / zoom) : 12;
+}
+
 function graphStyle(cy) {
   const theme = getComputedStyle(document.documentElement);
   const color = (name) => theme.getPropertyValue(`--${name}`).trim();
@@ -149,8 +158,7 @@ function graphStyle(cy) {
   const dimmed = (name) => mix(name, "area", 0.35);
   // Names are either readable or gone, never half visible.
   const visibleFrom = (level) => () => (zoom() >= level ? 1 : 0);
-  // These labels keep a readable size on the screen when zoomed out.
-  const steadySize = () => Math.max(12, 11 / zoom());
+  const size = (node) => nameSize(node, zoom());
   // Links would get too thin to see.
   const steadyWidth = (width) => () => width / Math.min(Math.max(zoom(), 0.25), 1);
   return [
@@ -174,7 +182,7 @@ function graphStyle(cy) {
         "text-margin-y": 4,
         "text-outline-color": color("canvas"),
         "text-outline-width": 2,
-        "text-opacity": visibleFrom(0.75),
+        "text-opacity": visibleFrom(NAMES_FROM),
         "transition-property": "opacity, text-opacity, background-color, border-color, color",
         "transition-duration": 150,
       },
@@ -192,7 +200,16 @@ function graphStyle(cy) {
       },
     },
     { selector: ".above", style: { "text-valign": "top", "text-margin-y": -4 } },
-    { selector: ".key", style: { "font-size": steadySize, "text-opacity": 1, "z-index": 1 } },
+    ...["left", "right"].map((side) => ({
+      selector: `.${side}`,
+      style: {
+        "text-halign": side,
+        "text-valign": "center",
+        "text-margin-x": side === "left" ? -4 : 4,
+        "text-margin-y": 0,
+      },
+    })),
+    { selector: ".key", style: { "font-size": size, "text-opacity": 1, "z-index": 1 } },
     {
       selector: ".listed",
       style: {
@@ -282,7 +299,7 @@ function graphStyle(cy) {
     })),
     { selector: ".hidden", style: { display: "none" } },
     { selector: ".near", style: { color: color("text"), "text-opacity": 1 } },
-    { selector: ".legible", style: { "font-size": () => Math.max(12, 10 / zoom()) } },
+    { selector: ".legible", style: { "font-size": size } },
     { selector: ".file.faded", style: { opacity: 0.35 } },
     {
       // Dimmed colors instead of opacity, so that names still cover the lines.
@@ -318,11 +335,12 @@ function graphStyle(cy) {
         "background-opacity": 1,
         "background-image-opacity": 1,
         color: color("text"),
-        "font-size": steadySize,
+        "font-size": size,
         "text-opacity": 1,
         "z-index": 2,
       },
     },
+    { selector: ".unnamed", style: { "text-opacity": 0 } },
   ];
 }
 
@@ -333,6 +351,7 @@ function followZoom(cy) {
     if (step === cy.scratch("labelZoom")) return;
     cy.scratch("labelZoom", step);
     cy.style().update();
+    cy.emit("namesize");
   };
   cy.on("zoom", update);
   update();
@@ -470,21 +489,298 @@ function arrangeFreely(cy) {
   moveCloser(ring, points, showsNames ? 100 : 45);
   const places = [...points, ...ring];
   const nodes = [...connected, ...alone];
-  // A name below its node would hide arrows that arrive from there.
-  connected.forEach((node, index) => {
+  const move = () => cy.batch(() => {
+    nodes.forEach((node, index) => node.position({ x: places[index].x, y: places[index].y }));
+  });
+  move();
+  turnNames(cy);
+  if (showsNames) {
+    separateNames(places, nodes);
+    move();
+  }
+}
+
+// A name below its node would hide arrows that arrive from there.
+function turnNames(cy) {
+  cy.nodes(".file").not(".hidden").forEach((node) => {
+    const { x, y } = node.position();
     let below = 0;
-    node.connectedEdges().connectedNodes().not(node).not(".hidden").forEach((other) => {
-      const dx = points[indexes.get(other.id())].x - points[index].x;
-      const dy = points[indexes.get(other.id())].y - points[index].y;
+    node.neighborhood("node").not(".hidden").forEach((other) => {
+      const dx = other.position("x") - x;
+      const dy = other.position("y") - y;
       if (Math.abs(dy) > Math.abs(dx) * 0.6) below += Math.sign(dy);
     });
     node.toggleClass("above", below > 0);
   });
-  if (showsNames) separateNames(places, nodes);
+}
 
-  cy.batch(() => {
-    nodes.forEach((node, index) => node.position({ x: places[index].x, y: places[index].y }));
+// Arranges the graph of a commit. "places" remembers where every file is, so that
+// it never moves, and the area of the graph that is visible. "allFiles" are the
+// files of all commits, which need room as well. "links" are those of the newest
+// commit, because they decide the order of the folders.
+function arrangeCommit(cy, grouped, places, { allFiles, links }) {
+  if (!places.area) (grouped ? reserveInFolders : reserveFreely)(cy, places, allFiles, links);
+  const files = cy.nodes(".file");
+  const known = files.filter((node) => places.files.has(node.id()));
+  known.forEach((node) => node.position({ ...places.files.get(node.id()).position }));
+  const added = files.not(known);
+  if (!grouped) {
+    if (added.nonempty()) placeFreely(added, known, places);
+    return;
+  }
+  added.forEach((node) => placeInFolder(node, places));
+  // Folders keep their upper edge, even without their first files.
+  cy.nodes(".folder").forEach((folder) => {
+    const lowest = Math.max(...folder.children().map((node) => node.position("y")));
+    folder.data("minHeight", lowest - places.files.get(folder.children().first().id()).top + 60);
   });
+  bendArrows(cy);
+}
+
+function reserveFreely(cy, places, allFiles) {
+  arrangeFreely(cy);
+  fit(cy);
+  const files = cy.nodes(".file");
+  files.forEach((node) => places.files.set(node.id(), { position: { ...node.position() } }));
+  // The margin of the canvas has room for a few more files.
+  const scale = Math.max(Math.min(Math.sqrt(allFiles.length / files.length), 1.6) * FIT_SHARE, 1);
+  const { x1, y1, w, h } = cy.extent();
+  places.area = { x: x1 + w / 2, y: y1 + h / 2, w: w * scale, h: h * scale };
+}
+
+// Places new files near the files they are linked to, or near their folder.
+function placeFreely(added, known, places) {
+  const { area } = places;
+  // Names need more room to the sides.
+  const cell = { x: 95, y: 55 };
+  const cells = new Map();
+  const cellOf = ({ x, y }) => [Math.floor(x / cell.x), Math.floor(y / cell.y)];
+  const take = (place) => {
+    const key = cellOf(place).join();
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(place);
+  };
+  const isFree = (place, distance) => {
+    const [column, row] = cellOf(place);
+    for (let x = column - 1; x <= column + 1; x++) {
+      for (let y = row - 1; y <= row + 1; y++) {
+        for (const other of cells.get(`${x},${y}`) || []) {
+          const apart = Math.hypot((other.x - place.x) / cell.x, (other.y - place.y) / cell.y);
+          if (apart < distance) return false;
+        }
+      }
+    }
+    return true;
+  };
+  const isInside = ({ x, y }) =>
+    Math.abs(x - area.x) < area.w * 0.46 && Math.abs(y - area.y) < area.h * 0.46;
+  const findPlace = (start) => {
+    // Closer together if the area is full, and outside of it as a last resort.
+    for (const distance of [1, 0.75, 0.5]) {
+      for (let step = 1; step < 4000; step++) {
+        const angle = step * Math.PI * (3 - Math.sqrt(5));
+        const place = {
+          x: start.x + 18 * Math.sqrt(step) * Math.cos(angle),
+          y: start.y + 18 * Math.sqrt(step) * Math.sin(angle),
+        };
+        if (isInside(place) && isFree(place, distance)) return place;
+      }
+    }
+    const place = { x: start.x, y: area.y + area.h / 2 };
+    while (!isFree(place, 1)) place.y += 20;
+    return place;
+  };
+
+  for (const { position } of places.files.values()) take(position);
+  const folders = new Map();
+  const remember = (node) => {
+    const folder = node.data("folder");
+    if (!folders.has(folder)) folders.set(folder, []);
+    folders.get(folder).push(node.position());
+  };
+  known.forEach(remember);
+  const place = (node) => {
+    const linked = node.neighborhood("node").filter((other) => places.files.has(other.id()));
+    const near = linked.nonempty() ? linked.map((other) => other.position())
+      : folders.get(node.data("folder")) || [area];
+    const middle = (axis) => near.reduce((sum, point) => sum + point[axis], 0) / near.length;
+    const position = findPlace({ x: middle("x"), y: middle("y") });
+    take(position);
+    node.position(position);
+    places.files.set(node.id(), { position: { ...position } });
+    remember(node);
+  };
+  // Files that are linked to known ones come first.
+  let waiting = added.filter((node) => node.degree() > 0).toArray();
+  while (waiting.length) {
+    const isNext = (node) => node.neighborhood("node").some((other) => places.files.has(other.id()));
+    const next = waiting.filter(isNext);
+    if (!next.length) next.push(waiting[0]);
+    next.forEach(place);
+    waiting = waiting.filter((node) => !next.includes(node));
+  }
+  added.filter((node) => node.degree() === 0).forEach(place);
+}
+
+// Arranges the folders with the files of all commits.
+function reserveInFolders(cy, places, allFiles, links) {
+  const names = [...allFiles];
+  // Images and services are only known when their commit is loaded.
+  if (allFiles.some((file) => /dockerfile|compose/i.test(file))) {
+    for (const folder of ["Images", "Services"]) {
+      for (let index = 0; index < 8; index++) names.push(`~${folder}/${index}`);
+    }
+  }
+  const absent = names.filter((id) => cy.getElementById(id).empty()).map((id) => {
+    const isReserved = id.startsWith("~");
+    const folder = id.split("/").slice(0, -1).join("/") || "Project folder";
+    return {
+      data: {
+        id,
+        name: isReserved ? "a name of usual size" : shorten(lastParts(id, 1)),
+        folder: isReserved ? folder.slice(1) : folder,
+        size: 16,
+      },
+      classes: "file",
+    };
+  });
+  const added = cy.add(absent);
+  const isThere = (id) => cy.getElementById(id).nonempty();
+  const addedLinks = cy.add(links.filter((link) => isThere(link.from) && isThere(link.to))
+    .map((link) => ({ data: { source: link.from, target: link.to } })));
+  setFolders(cy, cy.nodes(".file"), false);
+  setFolders(cy, cy.nodes(".file"), true);
+  arrangeFolders(cy);
+  const { x1, y1, w, h } = cy.nodes(".folder").boundingBox();
+  const scale = Math.max(w / cy.width(), h / cy.height()) / 0.92;
+  // The limit keeps a few files from becoming huge.
+  const size = Math.max(scale, 1 / 1.6);
+  places.area = { x: x1 + w / 2, y: y1 + h / 2, w: cy.width() * size, h: cy.height() * size };
+  places.bottom = y1 + h;
+  cy.nodes(".folder").forEach((folder) => {
+    const files = folder.children();
+    const top = Math.min(...files.map((node) => node.position("y")));
+    files.forEach((node) => places.files.set(node.id(), { position: { ...node.position() }, top }));
+  });
+  addedLinks.remove();
+  added.remove();
+  cy.nodes(".folder").filter((folder) => folder.children().empty()).remove();
+}
+
+// Uses a reserved place, or a new one below everything else.
+function placeInFolder(node, places) {
+  const reserved = [...places.files.keys()].find((id) => id.startsWith(`~${node.data("folder")}/`));
+  const place = reserved ? places.files.get(reserved)
+    : { position: { x: places.area.x, y: places.bottom + 60 }, top: places.bottom + 60 };
+  if (reserved) places.files.delete(reserved);
+  else places.bottom += 100;
+  places.files.set(node.id(), place);
+  node.position({ ...place.position });
+}
+
+function fitArea(cy, { x, y, w, h }) {
+  const zoom = Math.min(cy.width() / w, cy.height() / h);
+  cy.viewport({ zoom, pan: { x: cy.width() / 2 - x * zoom, y: cy.height() / 2 - y * zoom } });
+}
+
+// Shows as many names as fit without covering other names or nodes, the most
+// important ones first. Names keep their side of the node if possible.
+function placeNames(cy, sides) {
+  const zoom = cy.scratch("labelZoom");
+  const nodes = cy.nodes(".file").not(".hidden").toArray();
+  const size = 60;
+  const areas = new Map();
+  const cellsOf = function* ({ left, right, top, bottom }) {
+    for (let x = Math.floor(left / size); x <= right / size; x++) {
+      for (let y = Math.floor(top / size); y <= bottom / size; y++) yield `${x},${y}`;
+    }
+  };
+  const addArea = (area) => {
+    for (const key of cellsOf(area)) {
+      if (!areas.has(key)) areas.set(key, []);
+      areas.get(key).push(area);
+    }
+  };
+  const isFree = (area, id) => {
+    for (const key of cellsOf(area)) {
+      for (const other of areas.get(key) || []) {
+        if (other.id !== id && area.left < other.right && area.right > other.left
+          && area.top < other.bottom && area.bottom > other.top) return false;
+      }
+    }
+    return true;
+  };
+  const radius = (node) => node.data("size") / 2 + (node.hasClass("active") ? 6.5 : 0);
+  for (const node of nodes) {
+    const { x, y } = node.position();
+    const r = radius(node) + 1;
+    addArea({ id: node.id(), left: x - r, right: x + r, top: y - r, bottom: y + r });
+  }
+
+  const rank = (node) => ["active", "near", "added", "removed", "changed", "key"]
+    .findIndex((name) => node.hasClass(name)) + 1 || 7;
+  const wanted = nodes
+    .filter((node) => zoom >= NAMES_FROM || ["active", "near", "key"].some((name) => node.hasClass(name)))
+    .sort((a, b) => rank(a) - rank(b) || b.data("size") - a.data("size"));
+  const chosen = new Map();
+  for (const node of wanted) {
+    const { x, y } = node.position();
+    const font = nameSize(node, zoom);
+    const width = textWidth(node.data("label"), font, 400) + 6;
+    const height = font * 1.3 + 4;
+    const gap = node.data("size") / 2 + 3;
+    const row = { left: x - width / 2, right: x + width / 2 };
+    const column = { top: y - height / 2, bottom: y + height / 2 };
+    const options = {
+      below: { ...row, top: y + gap, bottom: y + gap + height },
+      above: { ...row, top: y - gap - height, bottom: y - gap },
+      right: { ...column, left: x + gap, right: x + gap + width },
+      left: { ...column, left: x - gap - width, right: x - gap },
+    };
+    const before = sides.get(node.id());
+    const side = [...(before ? [before] : []), ...Object.keys(options)]
+      .find((name) => isFree(options[name], node.id()));
+    if (!side) continue;
+    addArea({ id: node.id(), ...options[side] });
+    chosen.set(node.id(), side);
+    sides.set(node.id(), side);
+  }
+  cy.batch(() => nodes.forEach((node) => {
+    const side = chosen.get(node.id());
+    node.toggleClass("unnamed", !side);
+    for (const name of ["above", "left", "right"]) node.toggleClass(name, side === name);
+  }));
+}
+
+// Keeps a picture of the graph above the canvas. The returned function fades it
+// out, which blends the old graph into the new one.
+function keepPicture(cy) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
+  const previous = document.getElementById("picture");
+  const [, moving, still] = cy.renderer().data.canvases;
+  const picture = document.createElement("canvas");
+  picture.id = "picture";
+  picture.width = still.width;
+  picture.height = still.height;
+  picture.style.width = still.style.width;
+  picture.style.height = still.style.height;
+  const context = picture.getContext("2d");
+  context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--canvas");
+  context.fillRect(0, 0, picture.width, picture.height);
+  context.drawImage(still, 0, 0);
+  context.drawImage(moving, 0, 0);
+  if (previous) {
+    context.globalAlpha = getComputedStyle(previous).opacity;
+    context.drawImage(previous, 0, 0);
+    previous.remove();
+  }
+  document.getElementById("graph").after(picture);
+  return () => {
+    const remove = () => picture.remove();
+    picture.animate({ opacity: [1, 0] }, { duration: 250, fill: "forwards" }).finished.then(remove, remove);
+    // The picture cannot follow when the graph is moved.
+    cy.one("viewport", remove);
+  };
 }
 
 // Centers the points and stretches them towards the shape of the canvas.
@@ -665,7 +961,7 @@ function arrangeFolders(cy) {
   const gap = 40;
   // A higher shape puts more files below each other.
   const measure = (shape) => cy.nodes(".folder").not(".hidden").map((folder) => {
-    const files = folder.children().not(".hidden").toArray();
+    const files = folder.children().not(".hidden").toArray().sort((a, b) => (a.id() < b.id() ? -1 : 1));
     const columnCount = files.length > 4 ? Math.ceil(Math.sqrt(files.length / shape)) : 1;
     const rows = Math.ceil(files.length / columnCount);
     const columns = [];

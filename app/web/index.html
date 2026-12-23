@@ -9,7 +9,7 @@
   <script>
     // Runs before the page is drawn, so that it does not flash or jump.
     document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
-    document.documentElement.dataset.mode = new URLSearchParams(location.search).has("old") ? "compare" : "graph";
+    document.documentElement.dataset.mode = { "?old": "compare", "?his": "history" }[location.search.slice(0, 4)] || "graph";
   </script>
 </head>
 <body>
@@ -20,6 +20,9 @@
     </button>
     <button class="icon-button" id="show-compare" aria-label="Compare" data-tip="right">
       <svg viewBox="0 0 16 16"><circle cx="4" cy="4" r="1.8"/><circle cx="4" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><path d="M4 5.8v4.4M12 10.2V6.5A2.5 2.5 0 0 0 9.5 4H7.5M9.2 2 7.2 4l2 2"/></svg>
+    </button>
+    <button class="icon-button" id="show-history" aria-label="History" data-tip="right">
+      <svg viewBox="0 0 16 16"><path d="M2.8 6A5.5 5.5 0 1 1 2.5 8M2.5 3v3h3M8 5v3l2 1.5"/></svg>
     </button>
     <button class="icon-button" id="show-legend" aria-label="Legend" aria-expanded="false" data-tip="right">
       <svg viewBox="0 0 16 16"><circle cx="4" cy="4.5" r="1.8"/><circle cx="4" cy="11.5" r="1.8"/><path d="M8.5 4.5h5M8.5 11.5h5"/></svg>
@@ -96,6 +99,29 @@
       </main>
       <aside id="details" aria-label="Details" hidden></aside>
     </div>
+    <section id="history" aria-label="History">
+      <button class="icon-button" id="older-commit" aria-label="Previous commit" data-tip="above">
+        <svg viewBox="0 0 16 16"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+      </button>
+      <button class="icon-button" id="play-history" aria-label="Play" data-tip="above">
+        <svg viewBox="0 0 16 16"><path class="play" d="M5 3v10l8-5z"/><path class="pause" d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+      </button>
+      <button class="icon-button" id="newer-commit" aria-label="Next commit" data-tip="above">
+        <svg viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+      </button>
+      <div class="commit">
+        <span class="line"><span class="name" id="commit-title"></span></span>
+        <span class="line"><span class="note" id="commit-note"></span><span class="hash" id="commit-hash"></span></span>
+      </div>
+      <div class="timeline" title="Above the line: files or links were added. Below: files or links were removed.">
+        <svg id="history-marks" preserveAspectRatio="none">
+          <path id="marks-added"/>
+          <path id="marks-removed"/>
+        </svg>
+        <input type="range" id="history-slider" min="0" max="0" value="0" aria-label="Commit">
+      </div>
+      <span id="history-position"></span>
+    </section>
   </div>
   <div class="popover" id="picker" role="dialog" hidden>
     <label class="search">
@@ -110,5 +136,6 @@
   <script src="graph.js"></script>
   <script src="app.js"></script>
   <script src="versions.js"></script>
+  <script src="history.js"></script>
 </body>
 </html>

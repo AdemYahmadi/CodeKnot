@@ -21,15 +21,17 @@ async function startVersions() {
   setMode(page.dataset.mode);
   const { commits } = await loadVersions("", 0);
   if (commits.length) return;
-  byId("show-compare").disabled = true;
-  byId("show-compare").setAttribute("aria-label", "Compare needs a git project with commits");
+  for (const [id, name] of [["show-compare", "Compare"], ["show-history", "History"]]) {
+    byId(id).disabled = true;
+    byId(id).setAttribute("aria-label", `${name} needs a git project with commits`);
+  }
 }
 
 // Leaving the comparison keeps it for the next time, closing it does not.
 function setMode(mode) {
-  if (versions.old && mode === "graph") {
+  if (versions.old && mode !== "compare") {
     sessionStorage.setItem("comparison", location.search);
-    location.search = "";
+    location.search = mode === "history" ? "history" : "";
     return;
   }
   const last = sessionStorage.getItem("comparison");
@@ -37,9 +39,12 @@ function setMode(mode) {
     location.search = last;
     return;
   }
+  // Keeps the history open after a reload.
+  if (!versions.old) history.replaceState(null, "", mode === "history" ? "?history" : location.pathname);
   page.dataset.mode = mode;
-  byId("show-graph").setAttribute("aria-pressed", mode === "graph");
-  byId("show-compare").setAttribute("aria-pressed", mode === "compare");
+  for (const name of ["graph", "compare", "history"]) {
+    byId(`show-${name}`).setAttribute("aria-pressed", mode === name);
+  }
   document.dispatchEvent(new Event("modechange"));
 }
 
@@ -227,7 +232,9 @@ byId("close-compare").addEventListener("click", () => {
 });
 byId("swap-newer").addEventListener("click", () => byId("swap-versions").click());
 byId("show-graph").addEventListener("click", () => setMode("graph"));
-byId("show-compare").addEventListener("click", () => page.dataset.mode === "compare" || setMode("compare"));
+for (const mode of ["compare", "history"]) {
+  byId(`show-${mode}`).addEventListener("click", () => page.dataset.mode === mode || setMode(mode));
+}
 
 pickerSearch.addEventListener("input", () => {
   // Enter must not choose from the list of an earlier search.

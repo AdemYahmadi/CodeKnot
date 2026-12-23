@@ -1,4 +1,4 @@
-"""Compares the graphs of two branches or commits."""
+"""Compares the graphs of branches and commits."""
 
 import os
 import re
@@ -20,9 +20,21 @@ def compare_graphs(folder: str | Path, old: str, new: str | None = None) -> dict
     that git does not know yet are "untracked".
     """
     root = Path(folder).resolve()
+    versions = {"reversed": bool(new) and is_newer(root, old, new)}
+    graph = differences(root, old, new)
+    versions["old"] = describe(root, old)
+    versions["new"] = describe(root, new) if new else None
+    return {**graph, "compare": versions}
+
+
+def differences(root: Path, old: str | None, new: str | None) -> dict:
+    """Return the graph of both versions. Without "old", everything is added."""
     with TemporaryDirectory() as temporary:
         old_root = Path(temporary, "old").resolve()
-        extract(root, old, old_root)
+        if old:
+            extract(root, old, old_root)
+        else:
+            old_root.mkdir()
         new_root = root
         if new:
             new_root = Path(temporary, "new").resolve()
@@ -51,10 +63,7 @@ def compare_graphs(folder: str | Path, old: str, new: str | None = None) -> dict
         {(link["from"], link["to"], link["type"]): link for link in graph["links"]}
         for graph in (before, after)
     )
-    links = mark(old_links, new_links)
-    versions = {"old": describe(root, old), "new": describe(root, new) if new else None}
-    versions["reversed"] = bool(new) and is_newer(root, old, new)
-    return {"nodes": nodes, "links": links, "compare": versions}
+    return {"nodes": nodes, "links": mark(old_links, new_links)}
 
 
 def list_versions(folder: str | Path, search: str = "", skip: int = 0) -> dict:
@@ -172,23 +181,33 @@ def extract(root: Path, revision: str, target: Path) -> None:
             (symlinks if mode == b"120000" else files)[target.joinpath(*parts)] = blob
 
     target.mkdir()
+    contents = read_blobs(root, {*files.values(), *symlinks.values()})
+    if contents is None:
+        raise ValueError(f"{revision} is not completely available in {root}")
     # Symlinks come last, so that no file is written through one of them.
-    entries = [*files.items(), *symlinks.items()]
-    output = git(root, "cat-file", "--batch", input=b"".join(blob + b"\n" for _, blob in entries))
-    position = 0
-    for path, blob in entries:
-        end = output.index(b"\n", position)
-        header = output[position:end].split()
-        if header[-1] == b"missing":
-            raise ValueError(f"{revision} is not completely available in {root}")
-        position = end + 1 + int(header[2])
-        content = output[end + 1:position]
-        position += 1
+    for path, blob in [*files.items(), *symlinks.items()]:
         path.parent.mkdir(parents=True, exist_ok=True)
         if path in symlinks:
-            path.symlink_to(os.fsdecode(content))
+            path.symlink_to(os.fsdecode(contents[blob]))
         else:
-            path.write_bytes(content)
+            path.write_bytes(contents[blob])
+
+
+def read_blobs(root: Path, blobs: set[bytes]) -> dict[bytes, bytes] | None:
+    """Return the contents of files by their hashes, or None if one is missing."""
+    order = list(blobs)
+    output = git(root, "cat-file", "--batch", input=b"".join(blob + b"\n" for blob in order))
+    contents = {}
+    position = 0
+    for blob in order:
+        end = output.find(b"\n", position)
+        header = output[position:end].split()
+        if end < 0 or header[-1] == b"missing":
+            return None
+        position = end + 1 + int(header[2])
+        contents[blob] = output[end + 1:position]
+        position += 1
+    return contents
 
 
 def git(root: Path, *arguments: str, input: bytes | None = None) -> bytes:

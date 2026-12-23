@@ -5,6 +5,7 @@ import pytest
 
 from app.compare import compare_graphs, list_versions
 from app.core import build_graph
+from app.history import commit_graph, link_changes, list_history
 
 SAMPLE = Path(__file__).parent.parent / "examples" / "sample_python"
 
@@ -306,3 +307,34 @@ def test_base_is_newer(tmp_path):
     assert not base_is_newer(first, last)
     assert not base_is_newer(last, last)
     assert not base_is_newer(last, other)
+
+
+def test_history(tmp_path):
+    def git(*arguments):
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+        subprocess.run(["git", "-C", tmp_path, *identity, *arguments], check=True, capture_output=True)
+
+    assert list_history(tmp_path) == {"commits": [], "files": []}
+    git("init", "-q", "-b", "main")
+    (tmp_path / "a.py").write_text("")
+    git("add", "-A")
+    git("commit", "-m", "first")
+    (tmp_path / "a.py").write_text("import b\n")
+    (tmp_path / "b.py").write_text("")
+    git("add", "-A")
+    git("commit", "-m", "second")
+
+    (tmp_path / "a.py").write_text("")
+    git("commit", "-a", "-m", "third")
+
+    history = list_history(tmp_path)
+    first, second, third = history["commits"]
+    assert [first["title"], second["title"], third["title"]] == ["first", "second", "third"]
+    assert history["files"] == ["a.py", "b.py"]
+    assert (second["added"], third["added"], third["removed"]) == (True, False, False)
+    assert link_changes(tmp_path, second["id"]) == {"added": True, "removed": False}
+    assert link_changes(tmp_path, third["id"]) == {"added": False, "removed": True}
+    graphs = [commit_graph(tmp_path, commit["id"]) for commit in (first, second)]
+    changes = [{node["id"]: node["change"] for node in graph["nodes"]} for graph in graphs]
+    assert changes == [{"a.py": "added"}, {"a.py": "changed", "b.py": "added"}]
+    assert [link["change"] for link in graphs[1]["links"]] == ["added"]
