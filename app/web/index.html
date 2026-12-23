@@ -113,12 +113,13 @@
         <span class="line"><span class="name" id="commit-title"></span></span>
         <span class="line"><span class="note" id="commit-note"></span><span class="hash" id="commit-hash"></span></span>
       </div>
-      <div class="timeline" title="Above the line: files or links were added. Below: files or links were removed.">
+      <div class="timeline">
         <svg id="history-marks" preserveAspectRatio="none">
           <path id="marks-added"/>
           <path id="marks-removed"/>
         </svg>
-        <input type="range" id="history-slider" min="0" max="0" value="0" aria-label="Commit">
+        <input type="range" id="history-slider" min="0" max="0" step="any" value="0" aria-label="Commit">
+        <div class="popover" id="mark-tip" hidden></div>
       </div>
       <span id="history-position"></span>
     </section>

@@ -2,6 +2,8 @@
 
 const slider = byId("history-slider");
 const PLAY_PAUSE = 1000;
+// The shortest time between two changes while the slider is dragged.
+const MIN_PAUSE = 120;
 const KEPT_GRAPHS = 100;
 // How many commits Play loads ahead.
 const LOAD_AHEAD = 3;
@@ -10,24 +12,46 @@ const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
 function startHistory(currentGraph, show) {
   let commits = null;
-  let allFiles;
+  // All files that ever existed, and the other names of renamed ones.
+  let history;
   // The graphs of the commits that were loaded last.
   const graphs = new Map();
   let shown = null;
+  let isUsed = false;
   let isLoading = false;
   let playing = null;
   // Commits whose links are not compared yet, and the number of graphs on their way.
   let unread = [];
   let waiting = 0;
   let isFinding = false;
+  let lastChange = 0;
 
   const isOpen = () => page.dataset.mode === "history";
-  const position = () => Number(slider.value);
+  // The slider moves smoothly between the commits, "target" is where it goes to.
+  let target = 0;
+  let gliding = null;
+  const position = () => target;
+  const placeSlider = (value) => {
+    slider.value = value;
+    slider.style.setProperty("--done", value / (commits.length - 1 || 1));
+  };
+  const glide = () => {
+    cancelAnimationFrame(gliding);
+    const from = Number(slider.value);
+    const start = performance.now();
+    const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const move = (now) => {
+      const time = isStill ? 1 : Math.min(Math.max((now - start) / CHANGE_TIME, 0), 1);
+      placeSlider(from + (target - from) * (time < 0.5 ? 2 * time ** 2 : 1 - 2 * (1 - time) ** 2));
+      if (time < 1) gliding = requestAnimationFrame(move);
+    };
+    gliding = requestAnimationFrame(move);
+  };
 
   const loadGraph = ({ id }) => {
     if (!graphs.has(id)) {
       waiting += 1;
-      const graph = load(`graph.json?commit=${id}`).finally(() => {
+      const graph = readGraph(`?commit=${id}`).finally(() => {
         waiting -= 1;
       });
       graphs.set(id, graph);
@@ -45,7 +69,6 @@ function startHistory(currentGraph, show) {
     byId("commit-hash").textContent = shortId(commit.id);
     byId("history-position").textContent = `${position() + 1} of ${commits.length}`;
     slider.setAttribute("aria-valuetext", joined(commit.title, commit.date));
-    slider.style.setProperty("--done", `${(position() / (commits.length - 1 || 1)) * 100}%`);
     byId("older-commit").disabled = position() === 0;
     byId("newer-commit").disabled = position() === commits.length - 1;
   };
@@ -60,11 +83,15 @@ function startHistory(currentGraph, show) {
       while (isOpen() && shown !== commits[position()].id) {
         const commit = commits[position()];
         const graph = await loadGraph(commit);
+        // Changing the graph too often would slow down the slider.
+        await wait(lastChange + MIN_PAUSE - performance.now());
         if (!isOpen() || commit !== commits[position()]) continue;
         shown = commit.id;
         showMessage();
-        show(graph, allFiles);
+        show(graph, history);
+        lastChange = performance.now();
       }
+      loadNeighbors();
     } catch (error) {
       stop();
       showMessage(element("h1", "The commit could not be loaded"), element("p", error.message));
@@ -72,13 +99,23 @@ function startHistory(currentGraph, show) {
     isLoading = false;
   };
 
-  const moveTo = (index) => {
-    slider.value = index;
-    return update();
+  // What Play or the arrow keys need next.
+  const loadNeighbors = () => {
+    const next = position() === commits.length - 1 ? 0 : position() + 1;
+    for (const index of [next, position() - 1]) {
+      if (commits[index]) loadGraph(commits[index]).catch(() => {});
+    }
+  };
+
+  const moveTo = async (index) => {
+    target = index;
+    await update();
+    glide();
   };
   const step = (direction) => {
     stop();
-    if (commits?.length) moveTo(position() + direction);
+    if (!commits?.length) return;
+    moveTo(Math.max(0, Math.min(position() + direction, commits.length - 1)));
   };
 
   const stop = () => {
@@ -117,10 +154,11 @@ function startHistory(currentGraph, show) {
     }
   };
 
+  const isMarked = ({ files, links }, change) => files[change] > 0 || Boolean(links?.[change]);
   // Marks the commits that added or removed files or links.
   const drawMarks = () => {
     for (const change of ["added", "removed"]) {
-      const path = commits.map((commit, index) => (commit[change] ? `M${index} 0V1` : "")).join("");
+      const path = commits.map((commit, index) => (isMarked(commit, change) ? `M${index} 0V1` : "")).join("");
       byId(`marks-${change}`).setAttribute("d", path);
     }
     byId("history-marks").setAttribute("viewBox", `0 0 ${commits.length - 1 || 1} 1`);
@@ -137,10 +175,7 @@ function startHistory(currentGraph, show) {
       const part = unread.splice(-10);
       try {
         const changes = await load(`links.json?commits=${part.map(({ id }) => id)}`);
-        for (const commit of part) {
-          commit.added ||= changes[commit.id].added;
-          commit.removed ||= changes[commit.id].removed;
-        }
+        for (const commit of part) commit.links = changes[commit.id];
         drawMarks();
       } catch {
         // The marks are only an extra. The next step shows what is wrong.
@@ -150,11 +185,44 @@ function startHistory(currentGraph, show) {
     isFinding = false;
   };
 
+  // Describes the commit of the mark below the pointer.
+  const showTip = ({ clientX }) => {
+    const tip = byId("mark-tip");
+    const { left, width } = slider.getBoundingClientRect();
+    const place = (index) => 7 + (index / (commits.length - 1 || 1)) * (width - 14);
+    const distance = (index) => Math.abs(place(index) - (clientX - left));
+    const [index] = (commits || []).map((_, index) => index)
+      .filter((index) => ["added", "removed"].some((change) => isMarked(commits[index], change)))
+      .filter((index) => distance(index) <= 6)
+      .sort((a, b) => distance(a) - distance(b));
+    tip.hidden = index === undefined;
+    if (tip.hidden) return;
+    const { title, files, links } = commits[index];
+    const counts = element("p", "Files: ");
+    for (const change of ["added", "removed", "renamed"]) {
+      if (change === "renamed" && !files.renamed) continue;
+      if (change !== "added") counts.append(", ");
+      counts.append(element("span", `${files[change]} ${change}`, files[change] ? change : ""));
+    }
+    const linkChanges = ["added", "removed"].filter((change) => links?.[change]).join(" and ");
+    tip.replaceChildren(title, counts, ...(linkChanges ? [element("p", `Links ${linkChanges}`)] : []));
+    const room = Math.max(width - tip.offsetWidth, 0);
+    tip.style.left = `${Math.min(Math.max(place(index) - tip.offsetWidth / 2, 0), room)}px`;
+  };
+
   const open = async () => {
     try {
       if (!commits) {
-        ({ commits, files: allFiles } = await load("history.json"));
-        unread = commits.filter((commit) => !commit.added || !commit.removed);
+        const data = await load("history.json");
+        const { files, renames } = data;
+        const otherNames = new Map();
+        for (const [from, to] of [...renames, ...renames.map(([from, to]) => [to, from])]) {
+          if (!otherNames.has(from)) otherNames.set(from, new Set());
+          otherNames.get(from).add(to);
+        }
+        history = { files, renames: otherNames };
+        commits = data.commits;
+        unread = [...commits];
         drawMarks();
       }
     } catch (error) {
@@ -170,8 +238,9 @@ function startHistory(currentGraph, show) {
     }
     slider.max = commits.length - 1;
     // The history starts at the newest commit.
-    if (!slider.dataset.used) slider.value = slider.max;
-    slider.dataset.used = true;
+    if (!isUsed) target = commits.length - 1;
+    isUsed = true;
+    placeSlider(target);
     await update();
     findLinks();
   };
@@ -186,20 +255,43 @@ function startHistory(currentGraph, show) {
       show(currentGraph);
     }
   });
+  slider.addEventListener("pointerdown", () => {
+    stop();
+    cancelAnimationFrame(gliding);
+  });
   slider.addEventListener("input", () => {
     stop();
+    cancelAnimationFrame(gliding);
+    placeSlider(slider.value);
+    target = Math.round(slider.value);
     update();
   });
+  slider.addEventListener("pointermove", showTip);
+  slider.addEventListener("pointerleave", () => {
+    byId("mark-tip").hidden = true;
+  });
+  // Between two commits, the slider goes to the closer one.
+  slider.addEventListener("change", glide);
   byId("older-commit").addEventListener("click", () => step(-1));
   byId("newer-commit").addEventListener("click", () => step(1));
   byId("play-history").addEventListener("click", () => (playing === null ? play() : stop()));
+  let usesTab = false;
+  document.addEventListener("pointerdown", () => {
+    usesTab = false;
+  }, true);
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") usesTab = true;
     const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    // Text fields and the slider itself have their own use for these keys.
-    if (!direction || !isOpen() || event.target.matches("input:not([type=checkbox])")) return;
+    const isSpace = event.key === " ";
+    if (!(direction || isSpace) || !isOpen() || event.target.matches("input[type=text]")) return;
+    // Buttons that were reached with Tab keep their own use of the space bar.
+    if (isSpace && usesTab && event.target.matches("button, input[type=checkbox]")) return;
     event.preventDefault();
-    slider.focus({ focusVisible: false });
-    step(direction);
+    // Otherwise the space bar would also press a button that was clicked before,
+    // and Safari would draw a frame around the slider.
+    if (!usesTab) event.target.blur();
+    if (direction) step(direction);
+    else if (!event.repeat) byId("play-history").click();
   });
   if (isOpen()) open();
 }

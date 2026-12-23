@@ -1,18 +1,21 @@
 """Goes through the commits of a project."""
 
 import os
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from app.compare import DATE_FORMAT, differences, find_commit, git, read_blobs
-from app.core import find_analyzer, is_project_file
+from app.compare import (
+    DATE_FORMAT, count_changes, extract, find_commit, find_renames, git, mark_changes, read_blobs,
+)
+from app.core import build_graph, find_analyzer, is_project_file
 
 
 def list_history(folder: str | Path) -> dict:
     """Return the commits that changed the folder, oldest first.
 
-    "added" and "removed" tell whether a commit added or removed files. "files"
-    are all files that ever existed.
+    The "files" of a commit are the numbers of files that it changed. The other
+    "files" are all that ever existed, and "renames" are their old and new paths.
 
     Merged branches count as one commit. Otherwise files would appear and
     disappear between the commits of branches that were worked on in parallel.
@@ -20,43 +23,68 @@ def list_history(folder: str | Path) -> dict:
     output = git(
         Path(folder).resolve(), "-c", "core.quotePath=false", "-c", "log.showRoot=true",
         "log", "--no-show-signature", "--first-parent", "--reverse",
-        "--name-status", "--no-renames", "--diff-merges=first-parent", "--relative",
+        "--name-status", "--find-renames", "--diff-merges=first-parent", "--relative",
         f"--date={DATE_FORMAT}", "--format=%x00%H%x09%ad%x09%an%x09%s", "HEAD", "--", ".",
     )
-    commits, files = [], set()
+    commits, files, renames = [], set(), []
     for entry in output.decode(errors="replace").split("\0")[1:]:
         header, _, changes = entry.partition("\n")
         commit = dict(zip(("id", "date", "author", "title"), header.split("\t", 3)))
-        statuses = {}
+        statuses = []
         for line in filter(None, changes.split("\n")):
-            status, file = line.split("\t", 1)
-            if is_project_file(file):
-                statuses[file] = status
-        files.update(statuses)
-        commit["added"] = "A" in statuses.values()
-        commit["removed"] = "D" in statuses.values()
+            status, *paths = line.split("\t")
+            known = [path for path in paths if is_project_file(path)]
+            files.update(known)
+            if len(known) == 2:
+                renames.append(known)
+            if len(known) == len(paths):
+                statuses.append(status[0])
+            elif known:
+                # Only one of the two paths belongs to the project.
+                statuses.append("D" if known[0] == paths[0] else "A")
+        commit["files"] = count_changes(statuses)
         commits.append(commit)
-    return {"commits": commits, "files": sorted(files)}
+    return {"commits": commits, "files": sorted(files), "renames": renames}
 
 
 def commit_graph(folder: str | Path, commit: str) -> dict:
     """Return the graph of a commit, with the changes since the commit before."""
     root = Path(folder).resolve()
-    return {**differences(root, find_commit(root, f"{commit}^") or None, commit), "commit": commit}
+    parent = find_commit(root, f"{commit}^")
+    before, old_files = read_commit(root, parent) if parent else ({"nodes": [], "links": []}, {})
+    after, new_files = read_commit(root, commit)
+    graph = mark_changes(
+        before, after, lambda file: old_files.get(file) == new_files.get(file),
+        find_renames(root, parent, commit) if parent else {},
+    )
+    return {**graph, "commit": commit}
+
+
+# Going from commit to commit needs each of them twice.
+@lru_cache(maxsize=8)
+def read_commit(root: Path, commit: str) -> tuple[dict, dict[str, bytes]]:
+    """Return the graph of a commit without changes, and the hashes of its files."""
+    with TemporaryDirectory() as temporary:
+        target = Path(temporary, "files").resolve()
+        files = extract(root, commit, target)
+        return build_graph(target), files
 
 
 def link_changes(folder: str | Path, commit: str) -> dict:
     """Tell whether a commit added or removed links.
 
     This only reads the files that the commit changed, which is much faster than
-    two complete graphs. Links of other files only change if files were added or
-    removed as well.
+    two complete graphs. Links of other files only change if files were added,
+    removed or renamed as well.
     """
     root = Path(folder).resolve()
     result = {"added": False, "removed": False}
     parent = find_commit(root, f"{commit}^")
     if not parent:
         return result
+    if find_renames(root, parent, commit):
+        changes = {link.get("change") for link in commit_graph(root, commit)["links"]}
+        return {change: change in changes for change in result}
 
     # Each change is ":<old mode> <new mode> <old hash> <new hash> <status>" and a path.
     fields = git(

@@ -182,14 +182,14 @@ function versionGroup(title, options) {
 
 function commitOption(commit) {
   const option = versionOption(commit.id, commit.title, joined(commit.date, commit.author), commit);
-  const { added, changed, removed } = commit.files;
+  const { added, changed, removed, renamed } = commit.files;
   const files = element("span", "", "files");
-  files.title = `Files: ${added} added, ${changed} changed, ${removed} removed`;
-  const counts = [["+", added, "added"], ["~", changed, "changed"], ["-", removed, "removed"]];
+  files.title = `Files: ${added} added, ${changed} changed, ${removed} removed, ${renamed} renamed`;
+  const counts = [["+", added, "added"], ["~", changed, "changed"], ["-", removed, "removed"], ["→", renamed, "renamed"]];
   for (const [sign, count, change] of counts) {
     if (count) files.append(element("span", `${sign}${count}`, change));
   }
-  const total = added + changed + removed;
+  const total = added + changed + removed + renamed;
   files.append(total === 1 ? "file" : total ? "files" : "no files");
   option.append(files);
   return option;
