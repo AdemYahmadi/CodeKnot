@@ -7,6 +7,10 @@ const MIN_PAUSE = 120;
 const KEPT_GRAPHS = 100;
 // How many commits Play loads ahead.
 const LOAD_AHEAD = 3;
+// Bars that are narrower are hard to see.
+const MIN_BAR_SPACE = 4;
+// The title that GitHub gives to merge commits, with number and branch.
+const MERGED = /^Merge pull request (#\d+) from [^/]+\/(.+)$/;
 
 const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
@@ -24,6 +28,9 @@ function startHistory(currentGraph, show) {
   let unread = [];
   let waiting = 0;
   let isFinding = false;
+  // One bar for each commit, or for several neighbors if there are too many.
+  let bars = [];
+  let mostFiles = 1;
   let lastChange = 0;
 
   const isOpen = () => page.dataset.mode === "history";
@@ -33,7 +40,12 @@ function startHistory(currentGraph, show) {
   const position = () => target;
   const placeSlider = (value) => {
     slider.value = value;
-    slider.style.setProperty("--done", value / (commits.length - 1 || 1));
+    const bar = bars.find(({ end }) => Math.round(value) < end);
+    if (!bar) return;
+    const isGroup = bar.end - bar.start > 1;
+    const center = isGroup ? (bar.start + bar.end) / 2 : Number(value) + 0.5;
+    slider.parentElement.style.setProperty("--center", center / commits.length);
+    byId("bar-current").setAttribute("d", drawBar(bar));
   };
   const glide = () => {
     cancelAnimationFrame(gliding);
@@ -64,7 +76,8 @@ function startHistory(currentGraph, show) {
   // Describes the commit at the slider at once. Its graph follows.
   const describe = () => {
     const commit = commits[position()];
-    byId("commit-title").textContent = byId("commit-title").title = commit.title;
+    byId("commit-title").textContent = commit.title.replace(MERGED, "$1 $2");
+    byId("commit-message").textContent = [commit.title, commit.body].filter(Boolean).join("\n\n");
     byId("commit-note").textContent = joined(commit.date, commit.author);
     byId("commit-hash").textContent = shortId(commit.id);
     byId("history-position").textContent = `${position() + 1} of ${commits.length}`;
@@ -154,16 +167,56 @@ function startHistory(currentGraph, show) {
     }
   };
 
-  const isMarked = ({ files, links }, change) => files[change] > 0 || Boolean(links?.[change]);
-  // Marks the commits that added or removed files or links.
-  const drawMarks = () => {
-    for (const change of ["added", "removed"]) {
-      const path = commits.map((commit, index) => (isMarked(commit, change) ? `M${index} 0V1` : "")).join("");
-      byId(`marks-${change}`).setAttribute("d", path);
+  const groupCommits = (width) => {
+    const size = Math.max(Math.ceil((MIN_BAR_SPACE * commits.length) / width), 1);
+    bars = [];
+    // Starts at the newest commit, so only the oldest bar can have fewer commits.
+    for (let end = commits.length; end > 0; end -= size) {
+      const bar = { start: Math.max(end - size, 0), end, count: 0, added: 0, removed: 0 };
+      for (const { files } of commits.slice(bar.start, end)) {
+        bar.count += files.added + files.changed + files.removed + files.renamed;
+        bar.added += files.added;
+        bar.removed += files.removed;
+      }
+      bars.unshift(bar);
     }
-    byId("history-marks").setAttribute("viewBox", `0 0 ${commits.length - 1 || 1} 1`);
+    mostFiles = Math.max(...bars.map(({ count }) => count), 1);
   };
-  // Finding links takes longer, so these marks follow step by step while nothing else loads.
+  // Returns the outline of a bar, or of a part of it. The edges are on whole pixels
+  // of the screen, or they would look blurry.
+  const drawBar = (bar, from = 0, to = 1) => {
+    const { left, width, height } = byId("activity").getBoundingClientRect();
+    const space = width / commits.length;
+    const snap = (value) => Math.round(value * devicePixelRatio) / devicePixelRatio;
+    const gap = Math.min((bar.end - bar.start) * space * 0.3, 3);
+    const start = snap(left + bar.start * space + gap / 2) - left;
+    const end = Math.max(snap(left + bar.end * space - gap / 2) - left, start + 1 / devicePixelRatio);
+    // The root keeps a few huge commits from making all others tiny.
+    const size = Math.max(Math.sqrt(bar.count / mostFiles) * height, 4);
+    return `M${start} ${snap(height - size * from)}H${end}V${snap(height - size * to)}H${start}Z`;
+  };
+  const drawBars = () => {
+    const width = byId("activity").clientWidth;
+    if (!commits?.length || !width) return;
+    groupCommits(width);
+    const paths = { other: "", added: "", removed: "" };
+    for (const bar of bars) {
+      const { added, removed } = bar;
+      if (!added && !removed) paths.other += drawBar(bar);
+      // Both colors stay visible, even with many more files of one kind.
+      const share = added && removed ? Math.min(Math.max(removed / (added + removed), 0.25), 0.75) : removed && 1;
+      if (removed) paths.removed += drawBar(bar, 0, share);
+      if (added) paths.added += drawBar(bar, share, 1);
+    }
+    for (const [name, path] of Object.entries(paths)) byId(`bars-${name}`).setAttribute("d", path);
+    const space = width / commits.length;
+    slider.parentElement.style.setProperty("--space", `${space}px`);
+    slider.parentElement.style.setProperty("--bar", `${space * (bars.at(-1).end - bars.at(-1).start)}px`);
+    placeSlider(slider.value);
+  };
+  new ResizeObserver(drawBars).observe(slider);
+  // Finding links takes longer, so the tooltips get them step by step while nothing
+  // else loads.
   const findLinks = async () => {
     if (isFinding) return;
     isFinding = true;
@@ -176,38 +229,36 @@ function startHistory(currentGraph, show) {
       try {
         const changes = await load(`links.json?commits=${part.map(({ id }) => id)}`);
         for (const commit of part) commit.links = changes[commit.id];
-        drawMarks();
       } catch {
-        // The marks are only an extra. The next step shows what is wrong.
+        // This is only an extra. The next step shows what is wrong.
         break;
       }
     }
     isFinding = false;
   };
 
-  // Describes the commit of the mark below the pointer.
+  // Describes the commit of the bar below the pointer.
   const showTip = ({ clientX }) => {
     const tip = byId("mark-tip");
     const { left, width } = slider.getBoundingClientRect();
-    const place = (index) => 7 + (index / (commits.length - 1 || 1)) * (width - 14);
-    const distance = (index) => Math.abs(place(index) - (clientX - left));
-    const [index] = (commits || []).map((_, index) => index)
-      .filter((index) => ["added", "removed"].some((change) => isMarked(commits[index], change)))
-      .filter((index) => distance(index) <= 6)
-      .sort((a, b) => distance(a) - distance(b));
-    tip.hidden = index === undefined;
+    const space = width / (commits?.length || 1);
+    const index = Math.floor((clientX - left) / space);
+    tip.hidden = !commits?.[index];
     if (tip.hidden) return;
     const { title, files, links } = commits[index];
+    const bar = bars.find(({ end }) => index < end);
+    const size = bar.end - bar.start;
     const counts = element("p", "Files: ");
-    for (const change of ["added", "removed", "renamed"]) {
+    for (const change of ["added", "changed", "removed", "renamed"]) {
       if (change === "renamed" && !files.renamed) continue;
       if (change !== "added") counts.append(", ");
       counts.append(element("span", `${files[change]} ${change}`, files[change] ? change : ""));
     }
     const linkChanges = ["added", "removed"].filter((change) => links?.[change]).join(" and ");
-    tip.replaceChildren(title, counts, ...(linkChanges ? [element("p", `Links ${linkChanges}`)] : []));
+    tip.replaceChildren(title, counts, ...(linkChanges ? [element("p", `Links ${linkChanges}`)] : []),
+      ...(size > 1 ? [element("p", `This bar: ${size} commits, ${bar.count} files`)] : []));
     const room = Math.max(width - tip.offsetWidth, 0);
-    tip.style.left = `${Math.min(Math.max(place(index) - tip.offsetWidth / 2, 0), room)}px`;
+    tip.style.left = `${Math.min(Math.max((index + 0.5) * space - tip.offsetWidth / 2, 0), room)}px`;
   };
 
   const open = async () => {
@@ -223,7 +274,6 @@ function startHistory(currentGraph, show) {
         history = { files, renames: otherNames };
         commits = data.commits;
         unread = [...commits];
-        drawMarks();
       }
     } catch (error) {
       showMessage(element("h1", "The history could not be loaded"), element("p", error.message));
@@ -240,7 +290,8 @@ function startHistory(currentGraph, show) {
     // The history starts at the newest commit.
     if (!isUsed) target = commits.length - 1;
     isUsed = true;
-    placeSlider(target);
+    slider.value = target;
+    drawBars();
     await update();
     findLinks();
   };

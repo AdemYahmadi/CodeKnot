@@ -27,11 +27,11 @@ taken. Stop with Ctrl+C.
 Reload the page to read the files again.
 
 In a git repository, open Compare on the left and choose two branches or commits
-to see what changed. History goes through all commits with a slider, the arrow
-keys or Play (space bar). Marks above the slider show where files or links were added, marks
-below where some were removed. Point at a mark to see the commit. Changes between
-commits are animated. A merged branch is one step. The project itself is not
-touched.
+to see what changed. History goes through all commits with a timeline, the arrow
+keys or Play (space bar). The timeline has one bar per commit: the more files
+changed, the higher the bar. Green means added files, red means removed files.
+Point at a bar to see the commit. Changes between commits are animated. A merged
+branch is one step. The project itself is not touched.
 
 Renamed and moved files are found like git does it, by their similar content.
 If a file was renamed without git, run `git add` first.

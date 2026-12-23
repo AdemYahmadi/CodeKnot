@@ -327,11 +327,15 @@ def test_history(tmp_path):
     git("commit", "-m", "second")
 
     (tmp_path / "a.py").write_text("")
-    git("commit", "-a", "-m", "third")
+    git("commit", "-a", "-m", "third", "-m", "More\nabout it")
+
+    git("commit", "--allow-empty", "-m", "empty")
 
     history = list_history(tmp_path)
-    first, second, third = history["commits"]
+    first, second, third, empty = history["commits"]
+    assert (empty["title"], set(empty["files"].values())) == ("empty", {0})
     assert [first["title"], second["title"], third["title"]] == ["first", "second", "third"]
+    assert (second["body"], third["body"]) == ("", "More\nabout it")
     assert history["files"] == ["a.py", "b.py"]
     assert (second["files"]["added"], third["files"]["added"], third["files"]["changed"]) == (1, 0, 1)
     assert link_changes(tmp_path, second["id"]) == {"added": True, "removed": False}

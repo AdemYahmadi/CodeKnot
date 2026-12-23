@@ -64,25 +64,85 @@ function drawGraph(graph) {
     }
     cy.nodes().removeClass("hidden");
     const keepsPlaces = graph.commit && focus === "all";
-    if (keepsPlaces) arrangeCommit(cy, groupByFolder.checked, places[groupByFolder.checked], otherCommits);
+    if (keepsPlaces) arrangeCommit(cy, groupByFolder.checked, places[groupByFolder.checked], otherCommits, covered());
     hidden.addClass("hidden");
     // Folders without visible files would stay behind as empty boxes.
     cy.nodes(".folder").forEach((folder) => {
       folder.toggleClass("hidden", folder.children().not(".hidden").empty());
     });
-    if (!keepsPlaces) arrange(cy, groupByFolder.checked);
-    else if (groupByFolder.checked) keepFolders(cy, places.true);
+    bundleLinks(cy);
+    if (!keepsPlaces) {
+      arrange(cy, groupByFolder.checked, covered());
+      fitGraph();
+    }
+    if (keepsPlaces && groupByFolder.checked) keepFolders(cy, places.true);
     updateNames();
   };
   const updateNames = () => {
-    if (isShowing || !graph.commit) return;
-    if (groupByFolder.checked) nodes.removeClass("unnamed above left right");
-    else placeNames(cy, nameSides);
+    if (isShowing || !(graph.commit || (graph.compare && !isIdentical(graph)))) return;
+    // The columns in folders already have room for all names.
+    if (groupByFolder.checked) {
+      nodes.removeClass("unnamed above left right shifted").data({ nameFont: null });
+    } else {
+      placeNames(cy, nameSides, visibleArea());
+    }
+  };
+  // The heights that the compare pill and the history player take at the edges.
+  const covered = () => {
+    const compare = byId("compare");
+    const player = byId("history");
+    return {
+      top: compare.offsetHeight && compare.offsetTop + compare.offsetHeight,
+      bottom: player.offsetHeight && cy.container().offsetHeight - player.offsetTop,
+    };
+  };
+  // Names may use all of the canvas, or more if the user zoomed in.
+  const visibleArea = () => {
+    const areas = [uncoveredArea(cy, covered()), ...(fittedArea ? [fittedArea] : [])];
+    const left = Math.min(...areas.map((area) => area.x1));
+    const top = Math.min(...areas.map((area) => area.y1));
+    const right = Math.max(...areas.map((area) => area.x2));
+    const bottom = Math.max(...areas.map((area) => area.y2));
+    return { x: (left + right) / 2, y: (top + bottom) / 2, w: right - left, h: bottom - top };
+  };
+
+  // The view that shows the whole graph, until the user moves or zooms.
+  let fitted = null;
+  let fittedArea = null;
+  let isFitting = false;
+  const view = () => ({ zoom: cy.zoom(), pan: { ...cy.pan() } });
+  const isFitted = () => {
+    if (!fitted || isFitting) return Boolean(fitted);
+    const { zoom, pan } = view();
+    return Math.abs(zoom / fitted.zoom - 1) < 0.001
+      && Math.hypot(pan.x - fitted.pan.x, pan.y - fitted.pan.y) < 1;
   };
   const fitGraph = () => {
-    if (graph.commit && focus === "all") fitArea(cy, places[groupByFolder.checked].area);
-    else fit(cy);
+    cy.stop(true);
+    isFitting = false;
+    if (graph.commit && focus === "all") fitArea(cy, places[groupByFolder.checked].area, covered());
+    else fit(cy, covered());
+    fitted = view();
+    fittedArea = uncoveredArea(cy, covered());
   };
+  // Glides to the new view when the side panel or a bar changes the size of the canvas.
+  const refit = () => {
+    const before = view();
+    fitGraph();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    cy.viewport(before);
+    isFitting = true;
+    cy.animate({ ...fitted, duration: 200, easing: "ease-in-out", complete: () => {
+      isFitting = false;
+    } });
+  };
+  let canvasSize = "";
+  cy.on("resize", () => {
+    const size = `${cy.width()} ${cy.height()}`;
+    if (size === canvasSize) return;
+    canvasSize = size;
+    if (!isShowing && isFitted()) refit();
+  });
 
   // What is highlighted while the pointer is not on a node.
   let resting = { active: null, shown: null };
@@ -117,7 +177,8 @@ function drawGraph(graph) {
       if (graph.commit) fitGraph();
     }
     rest(null, null);
-    if (graph.compare || graph.commit) showDetails(...comparison(graph, nodes, open));
+    if ((graph.compare || graph.commit) && page.dataset.panel === "closed") showDetails();
+    else if (graph.compare || graph.commit) showDetails(...comparison(graph, nodes, open));
     else if (page.dataset.mode === "compare") showDetails(element("p", "Choose a base to see what changed since then."));
     else showDetails();
     cy.resize();
@@ -135,7 +196,7 @@ function drawGraph(graph) {
     // The panel may have taken the place of the node.
     cy.resize();
     const { x, y } = node.renderedPosition();
-    if (staysPut) return;
+    if (staysPut || isFitted()) return;
     if (x < 40 || y < 40 || x > cy.width() - 40 || y > cy.height() - 40) center(node);
   };
   const center = (node) => cy.animate({ center: { eles: node }, duration: 250 });
@@ -147,7 +208,7 @@ function drawGraph(graph) {
   const open = (node) => {
     search.blur();
     select(node);
-    center(node);
+    if (!isFitted()) center(node);
   };
 
   cy.on("tap", (event) => {
@@ -157,13 +218,31 @@ function drawGraph(graph) {
   cy.on("mouseover", ".file", ({ target }) => {
     byId("graph").style.cursor = "pointer";
     highlight({ active: target, shown: target.closedNeighborhood() });
-    // In crowded places there may be no room for the name in the graph.
-    byId("graph").title = target.hasClass("unnamed") ? fullName(target) : "";
+    // There may be no room for the name in the graph.
+    byId("graph").title = target.numericStyle("text-opacity") < 0.5 ? fullName(target) : "";
   });
   cy.on("mouseout", ".file", () => {
     byId("graph").style.cursor = "";
     highlight(resting);
   });
+  const linkTip = byId("link-tip");
+  const hideLinkTip = () => {
+    linkTip.hidden = true;
+    cy.edges(".pointed").removeClass("pointed");
+  };
+  cy.on("mouseover mousemove", ".bundle", ({ target, renderedPosition }) => {
+    if (!target.hasClass("pointed")) {
+      hideLinkTip();
+      target.addClass("pointed");
+      linkTip.replaceChildren(...describeBundle(target));
+      linkTip.hidden = false;
+    }
+    const { x, y } = renderedPosition;
+    linkTip.style.left = `${Math.max(8, Math.min(x + 14, cy.width() - linkTip.offsetWidth - 8))}px`;
+    linkTip.style.top = `${Math.max(8, Math.min(y + 14, cy.height() - linkTip.offsetHeight - 8))}px`;
+  });
+  cy.on("mouseout", ".bundle", hideLinkTip);
+  cy.on("remove viewport", hideLinkTip);
   for (const toggle of [hideUnconnected, onlyChanges]) {
     toggle.addEventListener("change", () => {
       focus = "all";
@@ -178,6 +257,18 @@ function drawGraph(graph) {
     if (graph.commit) fitGraph();
   });
   cy.on("namesize", updateNames);
+
+  const showPanel = (isOpen) => {
+    page.dataset.panel = isOpen ? "open" : "closed";
+    sessionStorage.setItem("panel", page.dataset.panel);
+    byId("toggle-panel").setAttribute("aria-label", isOpen ? "Hide files" : "Show files");
+  };
+  showPanel(sessionStorage.getItem("panel") !== "closed");
+  byId("toggle-panel").hidden = Boolean(graph.compare && isIdentical(graph));
+  byId("toggle-panel").addEventListener("click", () => {
+    showPanel(details.hidden);
+    clear();
+  });
 
   const users = (node) => node.incomers("node").length;
   const findFiles = () => {
@@ -229,10 +320,14 @@ function drawGraph(graph) {
     fitGraph();
   });
 
-  const zoomBy = (factor) => cy.zoom({
-    level: cy.zoom() * factor,
-    renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 },
-  });
+  const zoomBy = (factor) => {
+    cy.stop(true);
+    isFitting = false;
+    cy.zoom({
+      level: cy.zoom() * factor,
+      renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 },
+    });
+  };
   byId("zoom-in").addEventListener("click", () => zoomBy(1.3));
   byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.3));
   byId("zoom-fit").addEventListener("click", fitGraph);
@@ -269,10 +364,10 @@ function drawGraph(graph) {
       return `${length} ${name}${length === 1 ? "" : "s"}`;
     };
     byId("project-size").textContent = `${count(graph.nodes, "node")}, ${count(graph.links, "link")}`;
-    hideUnconnected.parentElement.setAttribute("aria-label", `Hide unconnected (${unconnected.length})`);
+    hideUnconnected.parentElement.dataset.hint = `Hide files without links (${unconnected.length})`;
     // Browsers may keep the switches on after a reload.
-    if (!graph.compare) onlyChanges.checked = false;
-    showLegend(nodes);
+    if (!graph.compare || isIdentical(graph)) onlyChanges.checked = false;
+    showLegend(graph.nodes);
     clear();
     setFolders(cy, nodes, groupByFolder.checked);
     update();
@@ -297,6 +392,72 @@ function fullName(node) {
   return node.data("node").meta.name || node.id();
 }
 
+function fileGroup(change, files, open) {
+  const header = element("h2", "", `group ${change}`);
+  const button = element("button", "");
+  const list = element("div", "", "group-files");
+  list.id = `${change}-files`;
+  button.innerHTML = '<svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>';
+  button.append(change[0].toUpperCase() + change.slice(1), element("span", files.length, "count"));
+  button.setAttribute("aria-controls", list.id);
+  const setOpen = (isOpen) => {
+    button.setAttribute("aria-expanded", isOpen);
+    list.hidden = !isOpen;
+    if (!isOpen || list.children.length) return;
+    list.append(...files.slice(0, MAX_FILES).map((node) => changedFile(node, open)));
+    if (files.length > MAX_FILES) list.append(element("p", "Search to find the other files."));
+  };
+  setOpen(groupChoices[change] ?? !(change === "added" && files.length > MAX_ADDED));
+  button.addEventListener("click", () => {
+    const above = Number(header.style.getPropertyValue("--above")) + 1;
+    const start = () => list.offsetTop - header.offsetHeight * above;
+    // The files are out of sight while the header sticks to an edge without them.
+    const isOutOfSight = () => {
+      const edge = header.getBoundingClientRect().bottom;
+      const { top, bottom } = list.getBoundingClientRect();
+      return bottom <= edge || top > edge + 1;
+    };
+    if (!list.hidden && !isOutOfSight()) {
+      const place = Math.min(details.scrollTop, start());
+      setOpen((groupChoices[change] = false));
+      details.scrollTop = place;
+      return;
+    }
+    if (list.hidden) setOpen((groupChoices[change] = true));
+    if (isOutOfSight()) details.scrollTop = start();
+  });
+  header.append(button);
+  return [header, list];
+}
+
+function changedFile(node, open) {
+  const { kind, untracked, renamedFrom } = node.data("node");
+  const path = node.id().split("/");
+  const name = kind === "file" ? path.pop() : node.data("title");
+  const button = item(node, untracked ? "untracked" : "", open);
+  button.classList.add("changed-file");
+  const folder = element("span", "", "folder");
+  folder.append(element("bdi", kind === "file" ? path.join("/") : ""));
+  button.children[1].textContent = name;
+  button.children[1].after(folder);
+  if (renamedFrom) button.append(element("span", `${renamedFrom} → ${node.id()}`, "renames"));
+  return button;
+}
+
+// One line for each direction that has links.
+function describeBundle(edge) {
+  const { forward, backward } = edge.data();
+  const names = [edge.source().data("label"), edge.target().data("label")];
+  return [[forward, names], [backward, names.toReversed()]].filter(([links]) => links).map(([links, [from, to]]) => {
+    const line = element("p", `${from} → ${to} `);
+    line.append(element("b", `${links.count} link${links.count === 1 ? "" : "s"}`));
+    for (const change of ["added", "removed"]) {
+      if (links[change]) line.append(", ", element("span", `${links[change]} ${change}`, change));
+    }
+    return line;
+  });
+}
+
 // The panel is only visible while it has content.
 function showDetails(...content) {
   details.replaceChildren(...content);
@@ -310,7 +471,7 @@ function keepPanel() {
   const layer = element("div", "", "fading");
   const content = element("div", "");
   details.querySelector(":scope > .fading")?.remove();
-  content.style.marginTop = `${-details.scrollTop}px`;
+  const { scrollTop } = details;
   const kept = [...details.childNodes];
   layer.setAttribute("aria-hidden", "true");
   layer.inert = true;
@@ -320,6 +481,7 @@ function keepPanel() {
     layer.append(content);
     layer.style.height = `${details.clientHeight}px`;
     details.append(layer);
+    layer.scrollTop = scrollTop;
     const remove = () => layer.remove();
     layer.animate({ opacity: [1, 0] }, { duration: CHANGE_TIME, easing: "ease-in-out", fill: "forwards" })
       .finished.then(remove, remove);
@@ -330,34 +492,32 @@ function showMessage(...content) {
   byId("message").replaceChildren(...content);
 }
 
-const CHANGES = { added: "A", changed: "M", removed: "D", renamed: "R" };
+const CHANGES = ["added", "changed", "removed", "renamed"];
+// Longer lists of added files start collapsed.
+const MAX_ADDED = 20;
+const MAX_FILES = 300;
+// The groups that the user opened or closed.
+const groupChoices = {};
 
-function comparison({ links }, nodes, open) {
-  const changed = nodes.filter((node) => node.data("node").change).sort((a, b) => a.id().localeCompare(b.id()));
-  const chips = element("div", "", "chips");
-  for (const change of Object.keys(CHANGES)) {
-    const count = changed.filter(`.${change}`).length;
-    if (change === "renamed" && !count) continue;
-    const chip = element("span", ` ${change}`, `chip ${change}`);
-    chip.prepend(element("b", count));
-    chips.append(chip);
-  }
+function comparison(graph, nodes, open) {
+  // The compare pill already says so.
+  if (graph.compare && isIdentical(graph)) return [];
+  const { links } = graph;
   const count = (change) => links.filter((link) => link.change === change).length;
-  const shown = changed.slice(0, 300);
+  const groups = CHANGES.map((change) => ({
+    change,
+    files: nodes.filter((node) => node.data("node").change === change).sort((a, b) => a.id().localeCompare(b.id())),
+  })).filter(({ files }) => files.length);
   return [
-    chips,
     element("p", `Links: ${count("added")} added, ${count("removed")} removed`),
-    ...(changed.length ? [heading("Files", "", changed.length)] : [element("p", "No file is different.")]),
-    ...shown.map((node) => {
-      const { change, untracked, renamedFrom } = node.data("node");
-      const button = item(node, untracked ? "untracked" : "", open);
-      const badge = element("span", CHANGES[change], `badge ${change}`);
-      badge.title = change;
-      button.append(badge);
-      if (renamedFrom) button.append(element("span", `${renamedFrom} → ${node.id()}`, "renames"));
-      return button;
+    ...(groups.length ? [] : [element("p", "No file is different.")]),
+    ...groups.flatMap(({ change, files }, index) => {
+      const [header, list] = fileGroup(change, files, open);
+      // All headers stay visible, so each one leaves room for the others.
+      header.style.setProperty("--above", index);
+      header.style.setProperty("--below", groups.length - 1 - index);
+      return [header, list];
     }),
-    ...(changed.length > shown.length ? [element("p", "Search to find the other files.")] : []),
   ];
 }
 
@@ -448,25 +608,45 @@ function marker(node) {
   return result;
 }
 
-// Explains the ring colors. Languages can share a color if there are many.
+const LEGEND_NAMES = {
+  javascript: "JavaScript", config: "Docker and YAML", service: "Service", image: "Image", other: "Other",
+};
+
+// Uses the same colors and dashes as the graph.
 function showLegend(nodes) {
   const names = new Map();
-  nodes.forEach((node) => {
-    const color = node.data("color");
-    const name = color.startsWith("language-") ? node.data("node").language : color;
+  const ranking = rankLanguages(nodes);
+  for (const node of nodes) {
+    const color = colorName(node, ranking);
+    const name = LEGEND_NAMES[color] || node.language[0].toUpperCase() + node.language.slice(1);
+    // Languages can share a color if there are many.
     if (!names.has(color)) names.set(color, new Set());
     names.get(color).add(name);
-  });
-  const last = ["config", "service", "image", "other", "changed", "added", "removed", "renamed", "unchanged"];
-  const colors = [...names.keys()].sort((a, b) =>
-    last.indexOf(a) - last.indexOf(b) || a.localeCompare(b));
-  byId("legend-entries").replaceChildren(...colors.map((color) => {
-    const entry = element("div", "");
-    const ring = element("i", "", `ring ${color}`);
-    ring.style.setProperty("--color", `var(--${color})`);
-    entry.append(ring, [...names.get(color)].join(", "));
-    return entry;
-  }));
+  }
+  const last = ["config", "service", "image", "other"];
+  const colors = [...names.keys()].sort((a, b) => last.indexOf(a) - last.indexOf(b) || a.localeCompare(b));
+  const entry = (picture, color, text) => {
+    const result = element("div", text);
+    result.style.setProperty("--color", `var(--${color})`);
+    result.insertAdjacentHTML("afterbegin", picture);
+    return result;
+  };
+  const ring = (isDashed) => {
+    const dashes = isDashed ? `pathLength="${ringDashes(16)}" stroke-dasharray="${DASH_SHARE} ${1 - DASH_SHARE}"` : "";
+    return `<svg class="ring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" ${dashes}/></svg>`;
+  };
+  const line = (isDashed) => `<svg class="link-line" viewBox="0 0 32 16">
+    <path d="M1 8h25" ${isDashed ? `stroke-dasharray="${LINE_DASHES.map((length) => length * 2)}"` : ""}/><path class="arrow" d="M31 8l-7-3.5v7z"/></svg>`;
+  byId("legend-changes").replaceChildren(...[...CHANGES, "unchanged"].map((change) =>
+    entry(ring(change === "removed"), change, change[0].toUpperCase() + change.slice(1))));
+  byId("legend-links").replaceChildren(
+    entry(line(false), "added", "Added"),
+    entry(line(true), "removed", "Removed"),
+    entry(line(false), "changed", "Both, between folders"),
+    entry(line(false), "edge", "Unchanged"),
+  );
+  byId("legend-types").replaceChildren(...colors.map((color) =>
+    entry(ring(false), color, [...names.get(color)].join(", "))));
 }
 
 function element(tag, text, className = "") {
@@ -510,8 +690,9 @@ document.addEventListener("DOMContentLoaded", () => {
         element("h1", "This folder is empty"),
         element("p", "Start CodeKnot with a folder that contains your project."),
       ]));
+      // Comes first, because the graph leaves room for what this shows.
+      if (graph.compare) showVersions({ ...graph.compare, isSame: isIdentical(graph) });
       startHistory(graph, drawGraph(graph));
-      if (graph.compare) showVersions(graph.compare);
     })
     .catch((error) => {
       showMessage(

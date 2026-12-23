@@ -42,47 +42,58 @@
         </label>
         <div class="popover" id="results" hidden></div>
       </div>
-      <button class="icon-button" id="theme" aria-label="Switch between dark and light" data-tip="left">
-        <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11M8 5l4-1M8 8h5.5M8 11l4 1"/></svg>
-      </button>
+      <div class="header-buttons">
+        <button class="icon-button" id="toggle-panel" aria-label="Hide files" data-tip="left">
+          <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M10 3v10"/></svg>
+        </button>
+        <button class="icon-button" id="theme" aria-label="Switch between dark and light" data-tip="left">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11M8 5l4-1M8 8h5.5M8 11l4 1"/></svg>
+        </button>
+      </div>
     </header>
-    <section id="compare" aria-label="Compare versions">
-      <button class="version" id="old-version" aria-haspopup="dialog" aria-expanded="false">
-        <span class="line"><span class="side">Base</span><span class="name"></span><span class="hash"></span></span>
-        <span class="line"><span class="message"></span><span class="date"></span></span>
-      </button>
-      <button class="icon-button" id="swap-versions" aria-label="Swap versions" data-tip="below">
-        <svg viewBox="0 0 16 16"><path d="M3 5h10M10.5 2.5 13 5l-2.5 2.5M13 11H3M5.5 8.5 3 11l2.5 2.5"/></svg>
-      </button>
-      <button class="version" id="new-version" aria-haspopup="dialog" aria-expanded="false">
-        <span class="line"><span class="side">Compare</span><span class="name"></span><span class="hash"></span></span>
-        <span class="line"><span class="message"></span><span class="date"></span></span>
-      </button>
-      <label class="toggle" id="only-changes-row">
-        Only changes
-        <input type="checkbox" class="switch" id="only-changes">
-      </label>
-      <p id="base-newer" hidden>Base is newer than Compare · <button class="link" id="swap-newer">Swap</button></p>
-      <button class="icon-button" id="close-compare" aria-label="Close comparison" data-tip="left">
-        <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>
-      </button>
-    </section>
     <div id="stage">
       <main>
         <div id="graph"></div>
         <div id="message"></div>
+        <div class="popover" id="link-tip" hidden></div>
+        <section id="compare" aria-label="Compare versions">
+          <div class="panel">
+            <button class="version" id="old-version" aria-haspopup="dialog" aria-expanded="false">
+              <span class="side">Base</span><span class="name"></span><span class="hash"></span>
+              <span class="tip"><span class="message"></span><span class="date"></span></span>
+            </button>
+            <button class="icon-button" id="swap-versions" aria-label="Swap versions" data-tip="below">
+              <svg viewBox="0 0 16 16"><path d="M3 5h10M10.5 2.5 13 5l-2.5 2.5M13 11H3M5.5 8.5 3 11l2.5 2.5"/></svg>
+            </button>
+            <button class="version" id="new-version" aria-haspopup="dialog" aria-expanded="false">
+              <span class="side">Compare</span><span class="name"></span><span class="hash"></span>
+              <span class="tip"><span class="message"></span><span class="date"></span></span>
+            </button>
+            <label class="toggle" id="only-changes-row">
+              Only changes
+              <input type="checkbox" class="switch" id="only-changes">
+            </label>
+            <button class="icon-button" id="close-compare" aria-label="Close comparison" data-tip="below">
+              <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+            </button>
+          </div>
+          <p class="panel" id="base-newer" hidden>Base is newer than Compare · <button class="link" id="swap-newer">Swap</button></p>
+          <p class="panel" id="same-versions" role="status" hidden>Both versions are identical</p>
+        </section>
         <section class="popover" id="legend" aria-label="Legend" hidden>
-          <h2>Ring colors</h2>
-          <div id="legend-entries"></div>
+          <h2>File types</h2>
+          <div class="entries" id="legend-types"></div>
+          <h2>Files in Compare and History</h2>
+          <div class="entries" id="legend-changes"></div>
+          <h2>Links in Compare and History</h2>
+          <div class="entries" id="legend-links"></div>
         </section>
         <div class="panel tools">
-          <label class="icon-button" data-tip="above" aria-label="Group by folder">
-            <input type="checkbox" id="group-by-folder" aria-label="Group by folder">
-            <svg viewBox="0 0 16 16"><path d="M2 12.5v-9h4l1.5 2H14v7z"/></svg>
+          <label data-tip="above" data-hint="Group files by folder">
+            <input type="checkbox" id="group-by-folder">Folders
           </label>
-          <label class="icon-button" data-tip="above" aria-label="Hide unconnected">
-            <input type="checkbox" id="hide-unconnected" aria-label="Hide unconnected">
-            <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" stroke-dasharray="2.4 2.2"/><path d="m2.5 13.5 11-11"/></svg>
+          <label data-tip="above" data-hint="Hide files without links">
+            <input type="checkbox" id="hide-unconnected">Hide unlinked
           </label>
         </div>
         <div class="panel zoom">
@@ -96,33 +107,37 @@
             <svg viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg>
           </button>
         </div>
+        <section class="panel" id="history" aria-label="History">
+          <button class="icon-button" id="older-commit" aria-label="Previous commit" data-tip="above">
+            <svg viewBox="0 0 16 16"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+          </button>
+          <button id="play-history" aria-label="Play" data-tip="above">
+            <svg viewBox="0 0 16 16"><path class="play" d="M5 3v10l8-5z"/><path class="pause" d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+          </button>
+          <button class="icon-button" id="newer-commit" aria-label="Next commit" data-tip="above">
+            <svg viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+          </button>
+          <div class="commit">
+            <span class="line"><span class="name" id="commit-title"></span></span>
+            <span class="line"><span class="note" id="commit-note"></span><span class="hash" id="commit-hash"></span></span>
+            <div class="tip"><span class="message" id="commit-message"></span></div>
+          </div>
+          <div class="timeline">
+            <div id="playhead"></div>
+            <svg id="activity" aria-hidden="true">
+              <path id="bars-other"/>
+              <path id="bars-added"/>
+              <path id="bars-removed"/>
+              <path id="bar-current"/>
+            </svg>
+            <input type="range" id="history-slider" min="0" max="0" step="any" value="0" aria-label="Commit">
+            <div class="popover" id="mark-tip" hidden></div>
+          </div>
+          <span id="history-position"></span>
+        </section>
       </main>
       <aside id="details" aria-label="Details" hidden></aside>
     </div>
-    <section id="history" aria-label="History">
-      <button class="icon-button" id="older-commit" aria-label="Previous commit" data-tip="above">
-        <svg viewBox="0 0 16 16"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
-      </button>
-      <button class="icon-button" id="play-history" aria-label="Play" data-tip="above">
-        <svg viewBox="0 0 16 16"><path class="play" d="M5 3v10l8-5z"/><path class="pause" d="M5.5 3.5v9M10.5 3.5v9"/></svg>
-      </button>
-      <button class="icon-button" id="newer-commit" aria-label="Next commit" data-tip="above">
-        <svg viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
-      </button>
-      <div class="commit">
-        <span class="line"><span class="name" id="commit-title"></span></span>
-        <span class="line"><span class="note" id="commit-note"></span><span class="hash" id="commit-hash"></span></span>
-      </div>
-      <div class="timeline">
-        <svg id="history-marks" preserveAspectRatio="none">
-          <path id="marks-added"/>
-          <path id="marks-removed"/>
-        </svg>
-        <input type="range" id="history-slider" min="0" max="0" step="any" value="0" aria-label="Commit">
-        <div class="popover" id="mark-tip" hidden></div>
-      </div>
-      <span id="history-position"></span>
-    </section>
   </div>
   <div class="popover" id="picker" role="dialog" hidden>
     <label class="search">
