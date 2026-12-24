@@ -571,6 +571,9 @@ function preferSmoothEdges() {
 // Cytoscape keeps bitmaps of all elements and scales them to the current zoom,
 // which looks blurry. This draws the elements themselves. While the graph only
 // moves, it shifts the finished picture and draws what appears at the edges.
+//
+// The processor draws the smoothest edges, but is too slow for zooming large graphs.
+// Meanwhile, the graphics card draws them, with the same resolution.
 function drawSharply(cy) {
   const renderer = cy.renderer();
   const { notify, redrawHint, render } = renderer;
@@ -583,6 +586,55 @@ function drawSharply(cy) {
     renderer.redrawHint("eles", true);
     renderer.redraw();
   };
+  // The canvas of the graphics card, which covers the usual one while zooming.
+  let quick = null;
+  let canBeQuick = hasGraphicsCard();
+  let isZooming = false;
+  let lastZoom = null;
+  let zoomTimer;
+  const createQuick = () => {
+    const canvas = renderer.data.canvases[layer].cloneNode();
+    quick = canvas.getContext("2d", { willReadFrequently: false });
+    canvas.addEventListener("contextlost", () => {
+      canBeQuick = false;
+      isZooming = false;
+      redraw();
+    });
+    renderer.data.canvases[layer].after(canvas);
+  };
+  const followZooming = () => {
+    if (canBeQuick && isLarge(cy) && !cy.isChanging && lastZoom !== null && cy.zoom() !== lastZoom) {
+      isZooming = true;
+    }
+    lastZoom = cy.zoom();
+  };
+  // Counts from the end of a frame, because a slow one can take longer than this.
+  const waitForRest = () => {
+    if (!isZooming || zoomTimer) return;
+    zoomTimer = setTimeout(() => {
+      zoomTimer = null;
+      isZooming = false;
+      redraw();
+    }, 150);
+  };
+  cy.on("zoom", () => {
+    clearTimeout(zoomTimer);
+    zoomTimer = null;
+  });
+  const drawLayer = (context, elements, pixelRatio, extent) => {
+    if (context !== renderer.data.contexts[layer] || (!isZooming && !quick)) {
+      drawElements(context, elements, pixelRatio, extent);
+      return;
+    }
+    if (!quick) createQuick();
+    quick.canvas.style.visibility = isZooming ? "visible" : "hidden";
+    if (isZooming) {
+      quick.setTransform(1, 0, 0, 1, 0, 0);
+      quick.clearRect(0, 0, quick.canvas.width, quick.canvas.height);
+      quick.setTransform(context.getTransform());
+    }
+    drawElements(isZooming ? quick : context, elements, pixelRatio, extent);
+  };
   const drawElements = (context, elements, pixelRatio, extent) => {
     const margin = 20 / cy.zoom();
     const area = extent
@@ -591,7 +643,7 @@ function drawSharply(cy) {
       if (!area || overlaps(element.boundingBox(), area)) renderer.drawElement(context, element);
     }
   };
-  renderer.drawLayeredElements = drawElements;
+  renderer.drawLayeredElements = drawLayer;
   renderer.drawCachedElements = drawElements;
   // Without the bitmaps, there is no need to keep track of when they are outdated.
   renderer.onUpdateEleCalcsFns.length = 0;
@@ -611,10 +663,13 @@ function drawSharply(cy) {
       render.call(renderer, options);
       return;
     }
+    followZooming();
+    if (isZooming) drawn = null;
     if (needsRedraw[layer] && drawn) needsRedraw[layer] = !shiftPicture();
     const isRedrawn = needsRedraw[layer];
     render.call(renderer, options);
-    if (isRedrawn) drawn = { zoom: cy.zoom(), pan: { ...cy.pan() }, ratio: renderer.getPixelRatio(), boxes: null };
+    waitForRest();
+    if (isRedrawn && !isZooming) drawn = { zoom: cy.zoom(), pan: { ...cy.pan() }, ratio: renderer.getPixelRatio(), boxes: null };
   };
 
   // How far the picture is from where it should be, in pixels of the screen.
@@ -678,7 +733,7 @@ function drawSharply(cy) {
   const matchCanvasSize = renderer.matchCanvasSize;
   renderer.matchCanvasSize = (container) => {
     matchCanvasSize.call(renderer, container);
-    for (const canvas of renderer.data.canvases) {
+    for (const canvas of [...renderer.data.canvases, ...(quick ? [quick.canvas] : [])]) {
       for (const [side, length] of [["width", container.clientWidth], ["height", container.clientHeight]]) {
         const pixels = Math.round(length * devicePixelRatio);
         // Setting the size also clears the canvas.
@@ -708,6 +763,13 @@ function drawSharply(cy) {
     }, { once: true });
   };
   watchScreen();
+}
+
+function hasGraphicsCard() {
+  const options = { failIfMajorPerformanceCaveat: true };
+  const context = document.createElement("canvas").getContext("webgl", options);
+  context?.getExtension("WEBGL_lose_context")?.loseContext();
+  return Boolean(context);
 }
 
 function isLarge(cy) {
