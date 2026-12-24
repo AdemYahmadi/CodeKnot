@@ -12,6 +12,7 @@ const FOLDER_OPACITY = 0.042;
 const ICONS_FROM = 0.4;
 // Below this zoom, only the names of important nodes are visible.
 const NAMES_FROM = 0.75;
+const FADE_TIME = 150;
 // The largest size of names in folders. The columns have room for it.
 const LIST_FONT = 17;
 // Below this zoom, names in folders would be too small to read.
@@ -251,7 +252,7 @@ function graphStyle(cy) {
   const size = (node) => nameSize(node, zoom());
   // While the graph changes to another commit, only animateChange moves things.
   // Nobody sees the others fade.
-  const fadeTime = (element) => (cy?.isChanging || !isInView(element) ? 0 : 150);
+  const fadeTime = (element) => (cy?.isChanging || !isInView(element) ? 0 : FADE_TIME);
   const steadyWidth = (width) => () => width / zoomLooks(zoom()).lines;
   const listedSize = () => zoomLooks(zoom()).listed;
   const bundleWidth = (edge) =>
@@ -506,7 +507,11 @@ function followZoom(cy) {
     const changes = (name) => !shown || shown[name] !== next[name];
     // Only updates what looks different, because large graphs have thousands of elements.
     let affected = cy.nodes(".key, .near, .legible, .active");
-    if (changes("icons") || changes("names")) affected = affected.union(cy.nodes());
+    const looks = [
+      ...(changes("icons") ? ["background-color", "background-image", "background-opacity"] : []),
+      ...(changes("names") ? ["text-opacity"] : []),
+    ];
+    if (looks.length) affected = affected.union(setLooks(cy, cy.nodes().difference(affected), looks));
     if (changes("listed") || changes("listNames")) affected = affected.union(cy.nodes(".listed, .folder"));
     if (changes("lines")) affected = affected.union(cy.edges().filter((edge) => !setLineWidth(cy, edge)));
     shown = next;
@@ -515,6 +520,74 @@ function followZoom(cy) {
   };
   cy.on("zoom", update);
   update();
+}
+
+// Updates some properties of the nodes. Doing this for thousands of nodes with
+// updateStyle() takes long, above all because every node gets its own transition.
+// Returns the nodes that need updateStyle() nevertheless.
+function setLooks(cy, nodes, names) {
+  const fades = [];
+  const others = nodes.filter((node) => {
+    const own = node[0]._private;
+    if (own.styleDirty || own.transitioning || names.some((name) => own.style[name]?.bypass)) return true;
+    for (const name of names) {
+      const before = own.style[name];
+      const value = before?.mapping?.value(node);
+      if (value === undefined || value === before.mapping.prevFnValue) continue;
+      const after = { ...cy.style().parse(name, value), mapping: { ...before.mapping, prevFnValue: value } };
+      own.style[name] = after;
+      own.styleCache = null;
+      const canFade = name === "background-color" || name === "text-opacity";
+      if (canFade && !cy.isChanging && isInView(node)) {
+        own.style[name] = before;
+        fades.push({ own, name, before, after, shown: before });
+      }
+    }
+    return false;
+  });
+  if (fades.length) fade(cy, fades);
+  return others;
+}
+
+// Does the same as the transitions of Cytoscape, but for all nodes at once.
+function fade(cy, fades) {
+  const mix = ({ before, after }, progress) => {
+    if (progress === 1) return after;
+    const between = (from, to) => from + (to - from) * progress;
+    if (!Array.isArray(after.value)) {
+      const value = between(before.value, after.value);
+      return { ...after, value, pfValue: value, strValue: `${value}` };
+    }
+    const value = after.value.map((part, index) => Math.round(between(before.value[index], part)));
+    return { ...after, value, strValue: `rgb(${value.join(",")})` };
+  };
+  const show = (progress) => {
+    fades = fades.filter((item) => {
+      const { own, name, shown, after } = item;
+      const current = own.style[name];
+      if (current !== shown) {
+        // Something else changed it meanwhile, maybe only until its transition ends.
+        if (current?.bypassed === shown) current.bypassed = after;
+        return false;
+      }
+      item.shown = mix(item, progress);
+      own.style[name] = item.shown;
+      own.styleCache = null;
+      return true;
+    });
+  };
+  let start;
+  const step = (now) => {
+    if (cy.destroyed()) return;
+    start ??= now;
+    const progress = Math.min((now - start) / FADE_TIME, 1);
+    show(progress);
+    cy.renderer().redrawHint("eles", true);
+    cy.renderer().redraw();
+    if (progress < 1 && fades.length) requestAnimationFrame(step);
+  };
+  show(0);
+  requestAnimationFrame(step);
 }
 
 // Updates the width of a line and what depends on it, which is much faster than
