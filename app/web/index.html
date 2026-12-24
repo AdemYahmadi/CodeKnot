@@ -9,6 +9,8 @@
   <script>
     // Runs before the page is drawn, so that it does not flash or jump.
     document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+    // The top bar of the desktop app on macOS also has the window buttons.
+    if (window.desktop && navigator.platform.startsWith("Mac")) document.documentElement.dataset.titlebar = "";
     document.documentElement.dataset.mode = { "?old": "compare", "?his": "history" }[location.search.slice(0, 4)] || "graph";
   </script>
 </head>
@@ -54,7 +56,8 @@
     <div id="stage">
       <main>
         <div id="graph"></div>
-        <div id="message"></div>
+        <div class="notice" id="problem" role="status"></div>
+        <div class="notice" id="message"></div>
         <div class="popover" id="link-tip" hidden></div>
         <section id="compare" aria-label="Compare versions">
           <div class="panel">

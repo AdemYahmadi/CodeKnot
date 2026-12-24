@@ -9,6 +9,8 @@ const KEPT_GRAPHS = 100;
 const LOAD_AHEAD = 3;
 // Bars that are narrower are hard to see.
 const MIN_BAR_SPACE = 4;
+// A few commits do not fill the timeline, or their bars would become huge blocks.
+const MAX_BAR_SPACE = 10;
 // The title that GitHub gives to merge commits, with number and branch.
 const MERGED = /^Merge pull request (#\d+) from [^/]+\/(.+)$/;
 
@@ -257,8 +259,12 @@ function startHistory(currentGraph, show) {
     const linkChanges = ["added", "removed"].filter((change) => links?.[change]).join(" and ");
     tip.replaceChildren(title, counts, ...(linkChanges ? [element("p", `Links ${linkChanges}`)] : []),
       ...(size > 1 ? [element("p", `This bar: ${size} commits, ${bar.count} files`)] : []));
-    const room = Math.max(width - tip.offsetWidth, 0);
-    tip.style.left = `${Math.min(Math.max((index + 0.5) * space - tip.offsetWidth / 2, 0), room)}px`;
+    // Stays above the timeline, or on the canvas if the timeline is too short.
+    const canvas = byId("graph").getBoundingClientRect();
+    const isShort = tip.offsetWidth > width;
+    const first = isShort ? canvas.left + 8 - left : 0;
+    const last = (isShort ? canvas.right - 8 - left : width) - tip.offsetWidth;
+    tip.style.left = `${Math.max(Math.min((index + 0.5) * space - tip.offsetWidth / 2, last), first)}px`;
   };
 
   const open = async () => {
@@ -276,13 +282,16 @@ function startHistory(currentGraph, show) {
         unread = [...commits];
       }
     } catch (error) {
+      if (!isOpen()) return;
       showMessage(element("h1", "The history could not be loaded"), element("p", error.message));
       return;
     }
     if (!isOpen()) return;
+    // With a single commit, there is nothing to play.
+    byId("history").dataset.commits = ["none", "one"][commits.length] || "many";
+    slider.parentElement.style.setProperty("--width", `${commits.length * MAX_BAR_SPACE}px`);
     byId("play-history").disabled = slider.disabled = commits.length < 2;
     if (!commits.length) {
-      byId("older-commit").disabled = byId("newer-commit").disabled = true;
       showDetails(element("p", "No commit has changed this folder yet."));
       return;
     }

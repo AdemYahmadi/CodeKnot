@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CodeKnot</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="welcome.css">
+  <script>
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+    if (navigator.platform.startsWith("Mac")) document.documentElement.dataset.titlebar = "";
+  </script>
+</head>
+<body>
+  <div id="page">
+    <header>
+      <div class="header-buttons">
+        <button class="icon-button" id="theme" aria-label="Switch between dark and light" data-tip="left">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11M8 5l4-1M8 8h5.5M8 11l4 1"/></svg>
+        </button>
+      </div>
+    </header>
+    <main id="welcome">
+      <div class="start">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 14.1L19.7 13.3L20.4 12.5L20.9 11.7L21.3 10.8L21.4 9.9L21.4 9.1L21.2 8.3L20.9 7.6L20.4 7.0L19.7 6.5L18.9 6.1L18.1 5.9L17.1 5.8L16.1 5.9L15.0 6.1L13.9 6.5L12.9 7.1L11.9 7.8L10.9 8.7L10.1 9.6L9.3 10.7L8.6 11.9L8.3 12.5M7.5 18.3L7.8 19.4L8.1 20.4L8.6 21.2L9.2 22.0L9.9 22.6L10.6 23.0L11.4 23.2L12.2 23.2L13.0 23.1L13.7 22.8L14.4 22.3L15.1 21.7L15.6 20.9L16.1 19.9L16.4 18.9L16.5 17.8L16.6 16.6L16.5 15.3L16.2 14.1L15.8 12.9L15.2 11.7L14.6 10.5L14.2 9.9M9.6 6.3L8.5 6.0L7.5 5.8L6.5 5.8L5.5 5.9L4.7 6.2L4.0 6.7L3.4 7.2L3.0 7.9L2.7 8.6L2.6 9.4L2.6 10.3L2.9 11.2L3.3 12.0L3.9 12.9L4.6 13.7L5.5 14.4L6.5 15.0L7.7 15.5L8.9 15.9L10.1 16.2L11.5 16.3L12.8 16.3L13.5 16.3"/></svg>
+        <h1>CodeKnot</h1>
+        <p>Open a project to see how its files depend on each other.</p>
+        <button class="primary" id="open-folder">Open folder <kbd id="open-key"></kbd></button>
+      </div>
+      <section id="recent" aria-labelledby="recent-title" hidden>
+        <h2 id="recent-title">Recent projects</h2>
+        <div id="recent-list"></div>
+      </section>
+    </main>
+  </div>
+  <script src="welcome.js"></script>
+</body>
+</html>

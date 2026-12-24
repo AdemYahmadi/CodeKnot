@@ -15,16 +15,25 @@ let picking = null;
 // The latest request. Answers to older ones are ignored.
 let request = null;
 let typing;
+// Why the project has no versions, for example because git is missing.
+let problem = "";
 
 async function startVersions() {
   showVersions();
   setMode(page.dataset.mode);
-  const { commits } = await loadVersions("", 0);
-  if (commits.length) return;
-  for (const [id, name] of [["show-compare", "Compare"], ["show-history", "History"]]) {
-    byId(id).disabled = true;
-    byId(id).setAttribute("aria-label", `${name} needs a git project with commits`);
+  try {
+    await loadVersions("", 0);
+  } catch (error) {
+    problem = error.message;
+    if (!versions.old) setMode(page.dataset.mode);
   }
+}
+
+// Instead of the graph, tells why there is nothing to compare.
+function showProblem(mode) {
+  const name = { compare: "Compare", history: "History" }[mode];
+  page.toggleAttribute("data-problem", Boolean(name));
+  byId("problem").replaceChildren(...(name ? [element("h1", `${name} is not available`), element("p", problem)] : []));
 }
 
 // Leaving the comparison keeps it for the next time, closing it does not.
@@ -39,11 +48,16 @@ function setMode(mode) {
     location.search = last;
     return;
   }
+  const wanted = mode;
+  if (problem) {
+    showProblem(mode);
+    mode = "graph";
+  }
   // Keeps the history open after a reload.
   if (!versions.old) history.replaceState(null, "", mode === "history" ? "?history" : location.pathname);
   page.dataset.mode = mode;
   for (const name of ["graph", "compare", "history"]) {
-    byId(`show-${name}`).setAttribute("aria-pressed", mode === name);
+    byId(`show-${name}`).setAttribute("aria-pressed", wanted === name);
   }
   document.dispatchEvent(new Event("modechange"));
 }

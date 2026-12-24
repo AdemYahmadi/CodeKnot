@@ -4,11 +4,12 @@ import os
 import posixpath
 import re
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from app.core import (
-    build_graph, hash_content, is_project_file, link_files, read_contents, unknown_contents,
+    build_graph, has_git, hash_content, is_project_file, link_files, read_contents, unknown_contents,
 )
 
 PAGE_SIZE = 50
@@ -300,6 +301,30 @@ def read_blobs(root: Path, blobs: set[bytes]) -> dict[bytes, bytes] | None:
         contents[blob] = output[end + 1:position]
         position += 1
     return contents
+
+
+def check_repository(folder: str | Path) -> None:
+    """Raise an error that tells what to do if the folder has no versions."""
+    if not has_git():
+        install = "xcode-select --install" if sys.platform == "darwin" else "sudo apt install git"
+        raise ValueError(
+            f"Compare and History need git, which is not installed. Run “{install}” in a terminal, then reload CodeKnot."
+        )
+    result = subprocess.run(
+        ["git", "-C", str(folder), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True, env={**os.environ, "LC_ALL": "C"},
+    )
+    if result.returncode == 0:
+        if not git(Path(folder), "rev-list", "--all", "--max-count=1"):
+            raise ValueError("This git repository has no commits yet. Compare and History need at least one.")
+        return
+    error = result.stderr.decode(errors="replace").strip()
+    if "not a git repository" in error:
+        raise ValueError(
+            "This folder is not a git repository. Compare and History need the commits of a repository."
+        )
+    # For example, git does not trust folders of other users.
+    raise ValueError(f"Git cannot read this folder. {error}")
 
 
 def git(root: Path, *arguments: str, input: bytes | None = None) -> bytes:

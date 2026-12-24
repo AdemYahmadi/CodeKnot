@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" x2="0" y2="1">
+      <stop stop-color="#2b2b31"/>
+      <stop offset="1" stop-color="#121215"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#background)"/>
+  <rect x="103" y="103" width="818" height="818" rx="183" fill="none" stroke="#fff" stroke-opacity="0.12" stroke-width="6"/>
+  <path transform="translate(512 512) scale(25.53) translate(-12.00 -14.50)" fill="none" stroke="#f4f4f5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M18.9 14.1L19.7 13.3L20.4 12.5L20.9 11.7L21.3 10.8L21.4 9.9L21.4 9.1L21.2 8.3L20.9 7.6L20.4 7.0L19.7 6.5L18.9 6.1L18.1 5.9L17.1 5.8L16.1 5.9L15.0 6.1L13.9 6.5L12.9 7.1L11.9 7.8L10.9 8.7L10.1 9.6L9.3 10.7L8.6 11.9L8.3 12.5M7.5 18.3L7.8 19.4L8.1 20.4L8.6 21.2L9.2 22.0L9.9 22.6L10.6 23.0L11.4 23.2L12.2 23.2L13.0 23.1L13.7 22.8L14.4 22.3L15.1 21.7L15.6 20.9L16.1 19.9L16.4 18.9L16.5 17.8L16.6 16.6L16.5 15.3L16.2 14.1L15.8 12.9L15.2 11.7L14.6 10.5L14.2 9.9M9.6 6.3L8.5 6.0L7.5 5.8L6.5 5.8L5.5 5.9L4.7 6.2L4.0 6.7L3.4 7.2L3.0 7.9L2.7 8.6L2.6 9.4L2.6 10.3L2.9 11.2L3.3 12.0L3.9 12.9L4.6 13.7L5.5 14.4L6.5 15.0L7.7 15.5L8.9 15.9L10.1 16.2L11.5 16.3L12.8 16.3L13.5 16.3"/>
+</svg>
