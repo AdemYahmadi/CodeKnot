@@ -1,0 +1,73 @@
+{
+  "name": "codeknot",
+  "productName": "CodeKnot",
+  "version": "1.0.0",
+  "description": "Shows a project as an interactive graph",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "./python.sh && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "homepage": "https://github.com/AdemYahmadi/CodeKnot",
+  "build": {
+    "appId": "io.github.ademyahmadi.codeknot",
+    "productName": "CodeKnot",
+    "files": [
+      "*.js",
+      "welcome"
+    ],
+    "extraResources": [
+      {
+        "from": "../app",
+        "to": "app",
+        "filter": [
+          "**/*",
+          "!**/__pycache__"
+        ]
+      },
+      {
+        "from": "python",
+        "to": "python"
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE"
+      }
+    ],
+    "electronLanguages": [
+      "en"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
+    "publish": null,
+    "mac": {
+      "icon": "icon.png",
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "CodeKnot"
+    },
+    "linux": {
+      "icon": "icon.png",
+      "category": "Development",
+      "target": [
+        "AppImage"
+      ]
+    }
+  }
+}

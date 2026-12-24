@@ -2,7 +2,9 @@
 
 import hashlib
 import os
+import shutil
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -129,15 +131,22 @@ def find_files(root: Path) -> list[str]:
     )
 
 
+def has_git() -> bool:
+    git = shutil.which("git")
+    if sys.platform == "darwin" and git == "/usr/bin/git":
+        # Without Apple's developer tools, this git only asks to install them.
+        return subprocess.run(["xcode-select", "-p"], capture_output=True).returncode == 0
+    return git is not None
+
+
 def git_files(root: Path) -> set[str]:
     """Return the files git does not ignore, or nothing outside a repository."""
     # A scanned project must not be able to start its own fsmonitor program.
+    if not has_git():
+        return set()
     command = ["git", "-c", "core.fsmonitor=false", "-C", str(root), "ls-files"]
     options = ["-z", "--cached", "--others", "--exclude-standard"]
-    try:
-        result = subprocess.run(command + options, capture_output=True)
-    except FileNotFoundError:
-        return set()
+    result = subprocess.run(command + options, capture_output=True)
     return {os.fsdecode(name) for name in result.stdout.split(b"\0") if name}
 
 

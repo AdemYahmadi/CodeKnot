@@ -1,0 +1,123 @@
+/* Only what the page of the project does not have, see app/web/style.css. */
+
+[data-titlebar] header {
+  margin-left: 0;
+}
+
+header {
+  display: flex;
+  justify-content: end;
+}
+
+#welcome {
+  display: flex;
+  padding: 24px;
+  flex-direction: column;
+  align-items: center;
+  /* In the middle if there is room, otherwise it scrolls. */
+  justify-content: safe center;
+  gap: 40px;
+  overflow-y: auto;
+}
+
+.start {
+  text-align: center;
+}
+
+.mark {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 16px;
+  stroke-width: 1.8;
+}
+
+.start p {
+  color: var(--secondary);
+}
+
+.primary {
+  display: inline-flex;
+  height: 32px;
+  margin-top: 20px;
+  padding: 0 12px;
+  align-items: center;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--canvas);
+  font-weight: 600;
+  gap: 8px;
+  transition: opacity 0.15s;
+}
+
+.primary:hover {
+  opacity: 0.85;
+}
+
+.primary:focus-visible {
+  outline-offset: 2px;
+}
+
+.primary kbd {
+  position: static;
+  color: inherit;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+#recent {
+  width: min(420px, 100%);
+}
+
+#recent h2 {
+  margin-bottom: 6px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+#recent .item {
+  padding: 6px 8px;
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+#recent .item svg {
+  color: var(--secondary);
+  grid-row: span 2;
+}
+
+.place {
+  color: var(--secondary);
+  direction: rtl;
+  font-size: 12px;
+  text-align: left;
+}
+
+/* Low windows: smaller distances, and one line for each project. */
+@media (max-height: 700px) {
+  #welcome {
+    padding: 16px 24px;
+    gap: 20px;
+  }
+
+  .mark {
+    width: 32px;
+    height: 32px;
+    margin-bottom: 8px;
+  }
+
+  .primary {
+    margin-top: 12px;
+  }
+
+  #recent .item {
+    padding: 4px 8px;
+    grid-template-columns: 28px minmax(0, max-content) minmax(0, 1fr);
+  }
+
+  #recent .item svg {
+    grid-row: auto;
+  }
+
+  .place {
+    margin-left: 8px;
+  }
+}

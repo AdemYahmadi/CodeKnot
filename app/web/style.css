@@ -241,6 +241,12 @@ svg {
   top: calc(100% + 8px);
 }
 
+/* Near the right edge, they would be cut off. */
+.zoom [data-tip]::after,
+#close-compare::after {
+  right: 0;
+}
+
 /* Layout */
 
 #rail {
@@ -315,6 +321,22 @@ header {
 
 [data-mode="graph"] #toggle-panel {
   display: none;
+}
+
+/* In the desktop app on macOS, the top bar is also the title bar. It goes over the
+   whole width, and the rail starts below it. */
+[data-titlebar] #rail {
+  margin-top: 48px;
+}
+
+[data-titlebar] header {
+  margin-left: -48px;
+  padding-left: calc(env(titlebar-area-x, 0px) + 16px);
+  app-region: drag;
+}
+
+[data-titlebar] :is(header button, .finder) {
+  app-region: no-drag;
 }
 
 .header-buttons {
@@ -621,13 +643,17 @@ kbd {
 
 #picker-list::-webkit-scrollbar,
 #results::-webkit-scrollbar,
-#details::-webkit-scrollbar {
+#details::-webkit-scrollbar,
+#legend::-webkit-scrollbar,
+#welcome::-webkit-scrollbar {
   width: 6px;
 }
 
 #picker-list::-webkit-scrollbar-thumb,
 #results::-webkit-scrollbar-thumb,
-#details::-webkit-scrollbar-thumb {
+#details::-webkit-scrollbar-thumb,
+#legend::-webkit-scrollbar-thumb,
+#welcome::-webkit-scrollbar-thumb {
   border-radius: 3px;
   background: var(--control);
 }
@@ -950,24 +976,91 @@ kbd {
 #history {
   z-index: 1;
   /* In the middle, but without covering the controls in the corners. */
-  right: max(118px, 50% - 440px);
-  left: max(var(--tools-width) + 24px, 50% - 440px);
+  --right: max(118px, 50% - 440px);
+  --left: max(var(--tools-width) + 24px, 50% - 440px);
+  right: var(--right);
+  left: var(--left);
   display: none;
+  /* Fills the room, except with only a few commits. */
+  width: max-content;
+  max-width: calc(100% - var(--left) - var(--right));
   height: 56px;
+  margin-inline: auto;
   padding: 0 16px 0 10px;
   align-items: center;
   gap: 4px;
 }
 
-[data-mode="history"] #history {
+[data-mode="history"] #history:not([data-commits="none"]) {
   display: flex;
+}
+
+#history[data-commits="one"] > :not(.commit) {
+  display: none;
+}
+
+#history[data-commits="one"] .commit {
+  width: auto;
+  max-width: 400px;
+  margin: 0;
 }
 
 @container (max-width: 940px) {
   #history {
-    right: max(12px, 50% - 440px);
+    --right: max(12px, 50% - 440px);
+    --left: max(12px, 50% - 440px);
     bottom: 56px;
-    left: max(12px, 50% - 440px);
+  }
+}
+
+/* Two rows: the commit, and the timeline below it. */
+@container (max-width: 620px) {
+  #history {
+    width: auto;
+    height: auto;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  #history .commit {
+    width: auto;
+    margin: 0;
+    flex: 1 0 calc(100% - 90px);
+    order: -2;
+  }
+
+  #history-position {
+    order: -1;
+  }
+
+  #history .timeline {
+    flex: 1;
+  }
+
+  #compare div.panel {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  #compare .version {
+    max-width: none;
+    flex: 1 1 0;
+  }
+
+  /* Would be cut off at the right edge. */
+  #new-version .tip {
+    right: 0;
+    left: auto;
+  }
+
+  /* Starts the second row. */
+  #only-changes-row {
+    flex: 1 0 calc(100% - 60px);
+  }
+
+  #only-changes {
+    margin-left: 0;
   }
 }
 
@@ -1048,10 +1141,14 @@ kbd {
 .timeline {
   --space: 8px;
   --bar: 8px;
+  --width: 1000px;
   position: relative;
+  width: var(--width);
   height: 32px;
-  min-width: 80px;
-  flex: 1;
+  min-width: min(80px, var(--width));
+  max-width: var(--width);
+  /* Gets narrower long before the commit does. */
+  flex: 1 1000000 auto;
 }
 
 #activity {
@@ -1118,7 +1215,7 @@ kbd {
 #link-tip {
   position: absolute;
   width: max-content;
-  max-width: 340px;
+  max-width: min(340px, max(100%, 220px));
   padding: 8px 12px;
   background: var(--menu);
   pointer-events: none;
@@ -1192,7 +1289,12 @@ canvas.fading {
   image-rendering: pixelated;
 }
 
-#message {
+/* Compare and History without git. */
+[data-problem] :is(#graph, #message, #details, .tools, .zoom) {
+  visibility: hidden;
+}
+
+.notice {
   position: absolute;
   top: 40%;
   left: 50%;
@@ -1203,11 +1305,13 @@ canvas.fading {
   translate: -50% -50%;
 }
 
-#message h1 {
+.notice h1 {
   color: var(--text);
 }
 
 #legend {
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
   position: absolute;
   top: 12px;
   left: 12px;
@@ -1324,8 +1428,18 @@ canvas.fading {
   }
 }
 
+@media (max-height: 640px) {
+  #commit-message {
+    -webkit-line-clamp: 8;
+  }
+}
+
 @media (max-width: 820px) {
-  kbd {
+  header {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 36vw) auto;
+  }
+
+  #search-key {
     display: none;
   }
 

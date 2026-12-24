@@ -1,9 +1,11 @@
 import subprocess
+import sys
 from pathlib import Path
+from urllib.request import urlopen
 
 import pytest
 
-from app.compare import compare_graphs, list_versions
+from app.compare import check_repository, compare_graphs, list_versions
 from app.core import build_graph
 from app.history import commit_graph, link_changes, list_history
 
@@ -376,3 +378,23 @@ def test_renamed_file(tmp_path):
     assert commit["files"] == {"added": 0, "removed": 0, "renamed": 1, "changed": 1}
     assert history["renames"] == [["helper.py", "lib/tools.py"]]
     assert link_changes(tmp_path, commit["id"]) == {"added": False, "removed": False}
+
+
+def test_folder_without_git(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="not a git repository"):
+        check_repository(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(ValueError, match="not installed"):
+        check_repository(tmp_path)
+    (tmp_path / "main.py").write_text("import os")
+    assert [node["id"] for node in build_graph(tmp_path)["nodes"]] == ["main.py"]
+
+
+def test_desktop_server():
+    command = [sys.executable, "-m", "app", "--desktop", SAMPLE]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
+        port = int(server.stdout.readline())
+        with urlopen(f"http://127.0.0.1:{port}/graph.json") as response:
+            assert b"shop/cart.py" in response.read()
+        server.stdin.close()
+        assert server.wait(timeout=10) == 0

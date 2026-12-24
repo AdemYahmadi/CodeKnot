@@ -71,6 +71,7 @@ function drawGraph(graph) {
       folder.toggleClass("hidden", folder.children().not(".hidden").empty());
     });
     bundleLinks(cy);
+    if (focus === "all") arranged = { width: cy.width(), height: cy.height() };
     if (!keepsPlaces) {
       arrange(cy, groupByFolder.checked, covered());
       fitGraph();
@@ -87,13 +88,15 @@ function drawGraph(graph) {
       placeNames(cy, nameSides, visibleArea());
     }
   };
-  // The heights that the compare pill and the history player take at the edges.
+  // The heights that the compare pill, the history player and in small windows the
+  // buttons in the corners take at the edges.
   const covered = () => {
     const compare = byId("compare");
-    const player = byId("history");
+    const { offsetWidth: width, offsetHeight: height } = cy.container();
+    const lower = byId("history").offsetHeight ? byId("history") : width <= 620 && document.querySelector(".tools");
     return {
       top: compare.offsetHeight && compare.offsetTop + compare.offsetHeight,
-      bottom: player.offsetHeight && cy.container().offsetHeight - player.offsetTop,
+      bottom: lower ? height - lower.offsetTop : 0,
     };
   };
   // Names may use all of the canvas, or more if the user zoomed in.
@@ -136,13 +139,59 @@ function drawGraph(graph) {
       isFitting = false;
     } });
   };
-  let canvasSize = "";
+  let canvas = { width: cy.width(), height: cy.height() };
+  let windowSize = "";
+  // The size that the places of the files were chosen for.
+  let arranged = canvas;
+  let rearranging;
   cy.on("resize", () => {
-    const size = `${cy.width()} ${cy.height()}`;
-    if (size === canvasSize) return;
-    canvasSize = size;
-    if (!isShowing && isFitted()) refit();
+    const before = canvas;
+    canvas = { width: cy.width(), height: cy.height() };
+    const size = `${innerWidth} ${innerHeight}`;
+    const isWindow = size !== windowSize;
+    windowSize = size;
+    if (isShowing || (canvas.width === before.width && canvas.height === before.height)) return;
+    if (!isWindow) {
+      if (isFitted()) refit();
+      return;
+    }
+    // Follows the window without delay. Otherwise the middle stays in the middle.
+    if (isFitted()) fitGraph();
+    else cy.panBy({ x: (canvas.width - before.width) / 2, y: (canvas.height - before.height) / 2 });
+    clearTimeout(rearranging);
+    rearranging = setTimeout(rearrange, 250);
   });
+  // Cytoscape itself waits until the window keeps its size, and shows a cut graph until then.
+  new ResizeObserver(() => isLarge(cy) || cy.resize()).observe(cy.container());
+  // A graph for a wide window would be tiny in a tall one, and one for a small window
+  // leaves more room for names than a large one needs.
+  const needsArranging = () => {
+    const wider = cy.width() / arranged.width;
+    const higher = cy.height() / arranged.height;
+    const differs = (ratio, limit) => Math.max(ratio, 1 / ratio) > limit;
+    return differs(wider / higher, 1.3) || differs(Math.sqrt(wider * higher), 1.5);
+  };
+  const rearrange = () => {
+    if (cy.isChanging || isShowing) {
+      rearranging = setTimeout(rearrange, 250);
+      return;
+    }
+    // This takes too long for large graphs.
+    if (isLarge(cy) || !isFitted() || focus !== "all" || !needsArranging()) return;
+    for (const place of Object.values(places)) {
+      for (const map of Object.values(place)) map?.clear?.();
+      place.area = null;
+    }
+    // Starts like a new page, because the room for names depends on the zoom.
+    isShowing = true;
+    nameSides.clear();
+    nodes.removeClass("unnamed above left right shifted").data({ nameFont: null, nameShift: null });
+    cy.zoom(1);
+    update();
+    fitGraph();
+    isShowing = false;
+    updateNames();
+  };
 
   // What is highlighted while the pointer is not on a node.
   let resting = { active: null, shown: null };
@@ -177,7 +226,8 @@ function drawGraph(graph) {
       if (graph.commit) fitGraph();
     }
     rest(null, null);
-    if ((graph.compare || graph.commit) && page.dataset.panel === "closed") showDetails();
+    const hasPanel = graph.compare || graph.commit || page.dataset.mode === "compare";
+    if (hasPanel && page.dataset.panel === "closed") showDetails();
     else if (graph.compare || graph.commit) showDetails(...comparison(graph, nodes, open));
     else if (page.dataset.mode === "compare") showDetails(element("p", "Choose a base to see what changed since then."));
     else showDetails();
@@ -259,15 +309,23 @@ function drawGraph(graph) {
   });
   cy.on("namesize", updateNames);
 
-  const showPanel = (isOpen) => {
+  // In small windows, the graph needs the room. They have their own choice.
+  const isSmall = matchMedia("(max-width: 820px)");
+  const panelKey = () => (isSmall.matches ? "small-panel" : "panel");
+  const showPanel = () => {
+    const isOpen = (sessionStorage.getItem(panelKey()) || (isSmall.matches ? "closed" : "open")) === "open";
     page.dataset.panel = isOpen ? "open" : "closed";
-    sessionStorage.setItem("panel", page.dataset.panel);
     byId("toggle-panel").setAttribute("aria-label", isOpen ? "Hide files" : "Show files");
   };
-  showPanel(sessionStorage.getItem("panel") !== "closed");
+  showPanel();
+  isSmall.addEventListener("change", () => {
+    showPanel();
+    if (!selected) release();
+  });
   byId("toggle-panel").hidden = Boolean(graph.compare && isIdentical(graph));
   byId("toggle-panel").addEventListener("click", () => {
-    showPanel(details.hidden);
+    sessionStorage.setItem(panelKey(), details.hidden ? "open" : "closed");
+    showPanel();
     clear();
   });
 
@@ -689,7 +747,8 @@ document.addEventListener("DOMContentLoaded", () => {
       byId("project-name").textContent = byId("project-name").title = document.title = graph.project;
       showMessage(...(graph.nodes.length ? [] : [
         element("h1", "This folder is empty"),
-        element("p", "Start CodeKnot with a folder that contains your project."),
+        element("p", window.desktop
+          ? "Open a folder that contains your project." : "Start CodeKnot with a folder that contains your project."),
       ]));
       // Comes first, because the graph leaves room for what this shows.
       if (graph.compare) showVersions({ ...graph.compare, isSame: isIdentical(graph) });
@@ -699,7 +758,8 @@ document.addEventListener("DOMContentLoaded", () => {
       showMessage(
         element("h1", "The graph could not be loaded"),
         element("p", error.message),
-        element("p", "Check that CodeKnot is still running in the terminal, then reload this page."),
+        element("p", window.desktop
+          ? "Open the folder again." : "Check that CodeKnot is still running in the terminal, then reload this page."),
       );
     });
 });

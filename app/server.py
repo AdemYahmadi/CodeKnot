@@ -1,13 +1,14 @@
 """Local web server for the web page and its data."""
 
 import json
+import sys
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 from urllib.parse import parse_qsl, urlsplit
 
-from app.compare import compare_graphs, list_versions
+from app.compare import check_repository, compare_graphs, list_versions
 from app.core import build_graph
 from app.history import commit_graph, link_changes, list_history
 
@@ -46,6 +47,8 @@ def create_server(folder: Path, port: int) -> ThreadingHTTPServer:
                 # The page is always the newest one and would not fit to old code.
                 if url.path.endswith(".json") and code_time() != CODE_TIME:
                     raise ValueError("CodeKnot was updated. Stop it with Ctrl+C and start it again.")
+                if url.path in ("/versions.json", "/history.json") or "old" in query or "commit" in query:
+                    check_repository(folder)
                 if url.path == "/graph.json":
                     with lock:
                         if "old" in query:
@@ -97,3 +100,12 @@ def serve(folder: Path, port: int = 8000) -> None:
             server.serve_forever()
         except KeyboardInterrupt:
             print()
+
+
+def serve_desktop(folder: Path) -> None:
+    """Serve the desktop app on a free port, which is printed, until it closes stdin."""
+    with create_server(folder, 0) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        print(server.server_port, flush=True)
+        # Also ends if the desktop app crashes, so that no server is left behind.
+        sys.stdin.read()
