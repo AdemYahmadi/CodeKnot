@@ -3,12 +3,12 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from app.compare import (
-    DATE_FORMAT, count_changes, extract, find_commit, find_renames, git, mark_changes, read_blobs,
+    DATE_FORMAT, count_changes, find_commit, find_renames, git, list_files, mark_changes, read_files,
+    version_graph,
 )
-from app.core import build_graph, find_analyzer, is_project_file
+from app.core import contents, find_analyzer, is_project_file
 
 
 def list_history(folder: str | Path) -> dict:
@@ -71,10 +71,8 @@ def commit_graph(folder: str | Path, commit: str) -> dict:
 @lru_cache(maxsize=8)
 def read_commit(root: Path, commit: str) -> tuple[dict, dict[str, bytes]]:
     """Return the graph of a commit without changes, and the hashes of its files."""
-    with TemporaryDirectory() as temporary:
-        target = Path(temporary, "files").resolve()
-        files = extract(root, commit, target)
-        return build_graph(target), files
+    files = list_files(root, commit)
+    return version_graph(root, files), files
 
 
 def link_changes(folder: str | Path, commit: str) -> dict:
@@ -103,7 +101,7 @@ def link_changes(folder: str | Path, commit: str) -> dict:
         modes, blobs, status = info[1:].split()[:2], info.split()[2:4], info.split()[4]
         if is_project_file(file):
             changes.append((file, modes, blobs, status))
-    readable = [change for change in changes if find_analyzer(root / change[0])]
+    readable = [change for change in changes if find_analyzer(change[0])]
     if not readable:
         return result
 
@@ -116,20 +114,13 @@ def link_changes(folder: str | Path, commit: str) -> dict:
     before = (after - added) | removed if added or removed else after
 
     regular = (b"100644", b"100755")
-    wanted = [
-        (side, file, blobs[side])
-        for file, modes, blobs, _ in readable for side in (0, 1) if modes[side] in regular
-    ]
-    contents = read_blobs(root, {blob for *_, blob in wanted}) or {}
     links = set(), set()
-    with TemporaryDirectory() as temporary:
-        for side, file, blob in wanted:
-            if blob not in contents:
-                continue
-            side_root = Path(temporary, str(side)).resolve()
-            path = side_root / file
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(contents[blob])
-            graph = find_analyzer(path).analyze(path, side_root, (before, after)[side])
+    for side, known in enumerate((before, after)):
+        files = {file: blobs[side] for file, modes, blobs, _ in readable if modes[side] in regular}
+        if not read_files(root, files):
+            return result
+        for file, blob in files.items():
+            analyzer = find_analyzer(file)
+            graph = analyzer.link(file, contents[analyzer, blob][1], known)
             links[side].update((link["from"], link["to"], link["type"]) for link in graph["links"])
     return {"added": bool(links[1] - links[0]), "removed": bool(links[0] - links[1])}

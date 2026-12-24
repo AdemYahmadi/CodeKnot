@@ -227,6 +227,7 @@ function drawGraph(graph) {
   });
   const linkTip = byId("link-tip");
   const hideLinkTip = () => {
+    if (linkTip.hidden) return;
     linkTip.hidden = true;
     cy.edges(".pointed").removeClass("pointed");
   };
@@ -350,7 +351,7 @@ function drawGraph(graph) {
     if (isNextCommit) {
       animateChange = changeElements(cy, toElements(graph));
     } else {
-      cy.scratch("isChanging", false);
+      cy.isChanging = false;
       cy.elements().stop(true).remove();
       cy.add(toElements(graph));
     }

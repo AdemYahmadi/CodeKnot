@@ -1,13 +1,15 @@
 """Compares the graphs of branches and commits."""
 
 import os
+import posixpath
 import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from app.core import build_graph
+from app.core import (
+    build_graph, hash_content, is_project_file, link_files, read_contents, unknown_contents,
+)
 
 PAGE_SIZE = 50
 DATE_FORMAT = "format-local:%Y-%m-%d %H:%M"
@@ -21,18 +23,14 @@ def compare_graphs(folder: str | Path, old: str, new: str | None = None) -> dict
     """
     root = Path(folder).resolve()
     versions = {"reversed": bool(new) and is_newer(root, old, new)}
-    with TemporaryDirectory() as temporary:
-        old_root = Path(temporary, "old").resolve()
-        extract(root, old, old_root)
-        new_root = root
-        if new:
-            new_root = Path(temporary, "new").resolve()
-            extract(root, new, new_root)
-        graph = mark_changes(
-            build_graph(old_root), build_graph(new_root),
-            lambda file: read_text(old_root / file) == read_text(new_root / file),
-            find_renames(root, old, new),
-        )
+    old_files = list_files(root, old)
+    new_files = list_files(root, new) if new else {}
+
+    changed = changed_files(root, old_files, new_files if new else None)
+    graph = mark_changes(
+        version_graph(root, old_files), version_graph(root, new_files) if new else build_graph(root),
+        lambda file: file not in changed, find_renames(root, old, new),
+    )
 
     if not new:
         untracked = untracked_files(root)
@@ -207,13 +205,48 @@ def mark(old: dict, new: dict) -> list[dict]:
     ]
 
 
-def read_text(path: Path) -> bytes:
-    # Git may convert line endings when it writes files to the project folder.
-    return path.read_bytes().replace(b"\r\n", b"\n")
+def changed_files(
+    root: Path, old_files: dict[str, bytes], new_files: dict[str, bytes] | None
+) -> set[str]:
+    """Return the files with another content, out of those in both versions.
+
+    Without "new_files", the old ones are compared with the current files.
+    """
+    current = {}
+    if new_files is None:
+        current = {file: (root / file).read_bytes() for file in old_files if (root / file).is_file()}
+        new_files = {file: hash_content(source) for file, source in current.items()}
+    changed = {file for file in old_files if file in new_files and old_files[file] != new_files[file]}
+    blobs = {old_files[file] for file in changed} | {new_files[file] for file in changed - current.keys()}
+    sources = read_blobs(root, blobs) or {} if blobs else {}
+
+    def text(file: str, files: dict[str, bytes]) -> bytes:
+        source = current[file] if files is new_files and file in current else sources.get(files[file], b"")
+        # Git may convert line endings when it writes files to the project folder.
+        return source.replace(b"\r\n", b"\n")
+
+    return {file for file in changed if not sources or text(file, old_files) != text(file, new_files)}
 
 
-def extract(root: Path, revision: str, target: Path) -> dict[str, bytes]:
-    """Write the files of a branch or commit to target and return their hashes.
+def version_graph(root: Path, files: dict[str, bytes]) -> dict:
+    """Return the graph of files, given the hashes that git has for them."""
+    if not read_files(root, files):
+        raise ValueError(f"not all files of this version are available in {root}")
+    return link_files(files)
+
+
+def read_files(root: Path, files: dict[str, bytes]) -> bool:
+    """Analyze the contents that are not known yet. Tell whether git has them all."""
+    wanted = {content_hash for _, content_hash in unknown_contents(files)}
+    sources = read_blobs(root, wanted) if wanted else {}
+    if sources is None:
+        return False
+    read_contents(files, sources)
+    return True
+
+
+def list_files(root: Path, revision: str) -> dict[str, bytes]:
+    """Return the project files of a branch or commit with their hashes.
 
     This only reads from the repository. A checkout would change the project,
     and could start programs that the project has configured.
@@ -228,22 +261,28 @@ def extract(root: Path, revision: str, target: Path) -> dict[str, bytes]:
             continue
         info, path = entry.split(b"\t", 1)
         mode, kind, blob = info.split()
-        parts = os.fsdecode(path).split("/")
-        if kind == b"blob" and ".." not in parts:
-            (symlinks if mode == b"120000" else files)[target.joinpath(*parts)] = blob
+        if kind == b"blob":
+            (symlinks if mode == b"120000" else files)[os.fsdecode(path)] = blob
+    if symlinks:
+        texts = read_blobs(root, set(symlinks.values())) or {}
+        targets = {path: os.fsdecode(texts[blob]) for path, blob in symlinks.items() if blob in texts}
+        linked = {path: files.get(follow(path, targets)) for path in targets}
+        files |= {path: blob for path, blob in linked.items() if blob}
+    return {path: files[path] for path in sorted(files) if is_project_file(path)}
 
-    target.mkdir()
-    contents = read_blobs(root, {*files.values(), *symlinks.values()})
-    if contents is None:
-        raise ValueError(f"{revision} is not completely available in {root}")
-    # Symlinks come last, so that no file is written through one of them.
-    for path, blob in [*files.items(), *symlinks.items()]:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path in symlinks:
-            path.symlink_to(os.fsdecode(contents[blob]))
-        else:
-            path.write_bytes(contents[blob])
-    return {path.relative_to(target).as_posix(): blob for path, blob in {**files, **symlinks}.items()}
+
+def follow(path: str, symlinks: dict[str, str]) -> str:
+    """Return the path that a path leads to after all symlinks."""
+    # Links can lead in circles.
+    for _ in range(40):
+        parts = path.split("/")
+        starts = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
+        link = next((start for start in starts if start in symlinks), None)
+        if link is None:
+            break
+        target = posixpath.join(posixpath.dirname(link), symlinks[link])
+        path = posixpath.normpath(target + path[len(link):])
+    return path
 
 
 def read_blobs(root: Path, blobs: set[bytes]) -> dict[bytes, bytes] | None:

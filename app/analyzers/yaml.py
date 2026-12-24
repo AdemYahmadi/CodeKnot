@@ -14,19 +14,21 @@ class YamlAnalyzer(Analyzer):
     def handles(self, path: Path) -> bool:
         return path.suffix.lower() in {".yml", ".yaml"} and not is_compose_file(path)
 
-    def analyze(self, path: Path, root: Path, files: Set[str]) -> dict:
-        source = path.read_bytes()
-        file = path.relative_to(root).as_posix()
-        targets = set()
-        error = None
+    def read(self, source: bytes) -> tuple[set[str], str | None]:
+        """Return the words that may be paths, and what is wrong with the file."""
+        words = set()
         try:
             for document in yaml.compose_all(source, yaml.SafeLoader):
                 for value in values(document):
-                    targets.update(find_paths(value, file, files))
+                    words.update(possible_paths(value))
         except yaml.YAMLError:
-            error = "not valid YAML"
+            return words, "not valid YAML"
+        return words, None
 
-        graph = file_graph(file, "yaml", source, targets, "references")
+    def link(self, file: str, content: tuple[set[str], str | None], files: frozenset[str]) -> dict:
+        words, error = content
+        targets = {find_path(word, file, files) for word in words} - {None}
+        graph = file_graph(file, "yaml", targets, "references")
         if error:
             graph["nodes"][0]["meta"]["error"] = error
         return graph
@@ -49,15 +51,18 @@ def values(document: yaml.Node | None) -> Iterator[str]:
             yield node.value
 
 
-def find_paths(value: str, file: str, files: Set[str]) -> Iterator[str]:
+def possible_paths(value: str) -> Iterator[str]:
     # A value may be a shell command, so check each word.
     for word in value.split():
         word = word.strip("\"'`,;()")
         # A single word such as "app" is rarely meant as a file.
-        if "/" not in word and "." not in word:
-            continue
-        for folder in (posixpath.dirname(file), ""):
-            target = posixpath.normpath(posixpath.join(folder, word))
-            if target in files:
-                yield target
-                break
+        if "/" in word or "." in word:
+            yield word
+
+
+def find_path(word: str, file: str, files: Set[str]) -> str | None:
+    for folder in (posixpath.dirname(file), ""):
+        target = posixpath.normpath(posixpath.join(folder, word))
+        if target in files:
+            return target
+    return None

@@ -25,15 +25,15 @@ class DockerfileAnalyzer(Analyzer):
             or (name.startswith("dockerfile.") and name != "dockerfile.dockerignore")
         )
 
-    def analyze(self, path: Path, root: Path, files: Set[str]) -> dict:
-        source = path.read_bytes()
-        file = path.relative_to(root).as_posix()
-        images, copied = read_dockerfile(source)
+    def read(self, source: bytes) -> tuple[set[str], set[str]]:
+        return read_dockerfile(source)
 
+    def link(self, file: str, content: tuple[set[str], set[str]], files: frozenset[str]) -> dict:
+        images, copied = content
         targets = set()
         for pattern in copied:
             targets.update(find_copied(pattern, file, files))
-        graph = file_graph(file, "dockerfile", source, targets, "copies")
+        graph = file_graph(file, "dockerfile", targets, "copies")
         for name in sorted(images):
             image = image_node(name)
             graph["nodes"].append(image)
