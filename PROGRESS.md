@@ -26,6 +26,9 @@ taken. Stop with Ctrl+C.
 
 Reload the page to read the files again.
 
+Unchanged files are not analyzed again while CodeKnot runs. The browser remembers
+the layout of graphs with 1000 or more files and links.
+
 In a git repository, open Compare on the left and choose two branches or commits
 to see what changed. History goes through all commits with a timeline, the arrow
 keys or Play (space bar). The timeline has one bar per commit: the more files
@@ -54,3 +57,9 @@ File icons come from [material-icon-theme](https://github.com/material-extension
 ## Next step
 
 Step 7: desktop app that shows the page in its own window.
+
+## Later
+
+- Folder lines in Compare and History are dashed red even if only some of their
+  links were removed. Make them solid red while some links remain, and dashed red
+  only when all are gone. Update the legend to match.

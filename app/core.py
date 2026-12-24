@@ -1,8 +1,12 @@
 """Language-independent core: scans a folder and builds the graph."""
 
+import hashlib
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from app.analyzers import load_analyzers
 from app.analyzers.base import Analyzer
@@ -18,24 +22,48 @@ ANALYZERS = load_analyzers()
 def build_graph(folder: str | Path) -> dict:
     """Return the graph of a folder as {"nodes": [...], "links": [...]}."""
     root = Path(folder).resolve()
-    files = find_files(root)
+    hashes = dict.fromkeys(find_files(root))
+    sources, errors = {}, {}
+    for file in hashes:
+        if find_analyzer(file):
+            try:
+                source = (root / file).read_bytes()
+            except OSError as error:
+                errors[file] = str(error)
+                continue
+            hashes[file] = hash_content(source)
+            sources[hashes[file]] = source
+    read_contents(hashes, sources)
+    graph = link_files(hashes)
+    for node in graph["nodes"]:
+        if node["id"] in errors:
+            node["meta"]["error"] = errors[node["id"]]
+    return graph
+
+
+def link_files(hashes: dict[str, bytes | None]) -> dict:
+    """Return the graph of files, given the hashes of their contents.
+
+    The contents must be known from read_contents(). Files without a known
+    content become nodes without links.
+    """
+    known = frozenset(hashes)
     nodes = {
         file: {"id": file, "kind": "file", "language": None, "meta": {}}
-        for file in files
+        for file in hashes
     }
     links = {}
-    known = frozenset(files)
-
-    for file in files:
-        path = root / file
-        analyzer = find_analyzer(path)
-        if analyzer is None:
+    results = known_results(known)
+    for file, content_hash in hashes.items():
+        analyzer = find_analyzer(file)
+        if (analyzer, content_hash) not in contents:
             continue
-        try:
-            result = analyzer.analyze(path, root, known)
-        except OSError as error:
-            nodes[file]["meta"]["error"] = str(error)
-            continue
+        result = results.get((file, content_hash))
+        if result is None:
+            lines, content = contents[analyzer, content_hash]
+            result = analyzer.link(file, content, known)
+            result["nodes"][0]["meta"] = {"lines": lines, **result["nodes"][0]["meta"]}
+            results[file, content_hash] = result
         for node in result["nodes"]:
             nodes[node["id"]] = node
         for link in result["links"]:
@@ -44,8 +72,46 @@ def build_graph(folder: str | Path) -> dict:
     return {"nodes": list(nodes.values()), "links": list(links.values())}
 
 
-def find_analyzer(path: Path) -> Analyzer | None:
-    return next((analyzer for analyzer in ANALYZERS if analyzer.handles(path)), None)
+# The number of lines and what the analyzer found, by analyzer and content hash.
+contents: dict[tuple[Analyzer, bytes], tuple[int, Any]] = {}
+
+
+# Most commits change files without adding or removing any. Then the links of all
+# other files stay the same.
+@lru_cache(maxsize=4)
+def known_results(files: frozenset[str]) -> dict[tuple[str, bytes], dict]:
+    """Return the results of link() so far for a project with these files."""
+    return {}
+
+
+def read_contents(hashes: dict[str, bytes | None], sources: dict[bytes, bytes]) -> None:
+    """Analyze the contents that are not known yet."""
+    wanted = list(unknown_contents(hashes))
+
+    def read(key: tuple[Analyzer, bytes]) -> tuple[int, Any]:
+        analyzer, content_hash = key
+        source = sources[content_hash]
+        return len(source.splitlines()), analyzer.read(source)
+
+    # The parsers can run at the same time.
+    with ThreadPoolExecutor(4) as executor:
+        contents.update(zip(wanted, executor.map(read, wanted)))
+
+
+def unknown_contents(hashes: dict[str, bytes | None]) -> set[tuple[Analyzer, bytes]]:
+    keys = {(find_analyzer(file), content_hash) for file, content_hash in hashes.items() if content_hash}
+    return {key for key in keys if key[0] and key not in contents}
+
+
+def hash_content(source: bytes) -> bytes:
+    """Return the same hash as git, so that commits can reuse the results."""
+    header = b"blob %d\0" % len(source)
+    return hashlib.sha1(header + source, usedforsecurity=False).hexdigest().encode()
+
+
+@lru_cache(maxsize=None)
+def find_analyzer(file: str) -> Analyzer | None:
+    return next((analyzer for analyzer in ANALYZERS if analyzer.handles(Path(file))), None)
 
 
 def is_project_file(file: str) -> bool:

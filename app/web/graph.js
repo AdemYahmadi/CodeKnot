@@ -12,12 +12,15 @@ const FOLDER_OPACITY = 0.042;
 const ICONS_FROM = 0.4;
 // Below this zoom, only the names of important nodes are visible.
 const NAMES_FROM = 0.75;
+const FADE_TIME = 150;
 // The largest size of names in folders. The columns have room for it.
 const LIST_FONT = 17;
 // Below this zoom, names in folders would be too small to read.
 const LIST_NAMES_FROM = 7 / LIST_FONT;
 // Up to this number of nodes, all names are visible at once.
 const NAMES_FIT = 130;
+// From this number of elements, moving the graph skips parts of a pixel.
+const LARGE_GRAPH = 1000;
 const MAX_BUNDLE_WIDTH = 6;
 // Removed files have a dashed ring. This is the part of it that is drawn.
 const DASH_SHARE = 0.6;
@@ -183,11 +186,16 @@ function lastParts(id, count) {
 }
 
 // Returns the shortest end of the path that no other file with this name has.
+const pathEnds = new WeakMap();
 function distinctPath(id, sameName) {
-  const isUnique = (path) => sameName.every((other) => other === id || !`/${other}`.endsWith(`/${path}`));
+  if (!pathEnds.has(sameName)) {
+    const ends = sameName.flatMap((path) => path.split("/").map((_, index) => lastParts(path, index + 1)));
+    pathEnds.set(sameName, countBy(ends));
+  }
+  const counts = pathEnds.get(sameName);
   const length = id.split("/").length;
   let count = 1;
-  while (count < length && !isUnique(lastParts(id, count))) count++;
+  while (count < length && counts[lastParts(id, count)] > 1) count++;
   return lastParts(id, count);
 }
 
@@ -204,9 +212,14 @@ function shortenPath(path) {
 }
 
 const textMeasure = document.createElement("canvas").getContext("2d");
+const textWidths = new Map();
 function textWidth(text, size, weight) {
-  textMeasure.font = `${weight} ${size}px ${FONT}`;
-  return Math.ceil(textMeasure.measureText(text).width);
+  const key = `${weight} ${size} ${text}`;
+  if (!textWidths.has(key)) {
+    textMeasure.font = `${weight} ${size}px ${FONT}`;
+    textWidths.set(key, Math.ceil(textMeasure.measureText(text).width));
+  }
+  return textWidths.get(key);
 }
 
 // Important names keep a readable size on the screen when zoomed out.
@@ -220,7 +233,7 @@ function nameSize(node, zoom) {
 function graphStyle(cy) {
   const theme = getComputedStyle(document.documentElement);
   const color = (name) => theme.getPropertyValue(`--${name}`).trim();
-  const zoom = () => (cy ? cy.scratch("labelZoom") : 1);
+  const zoom = () => (cy ? cy.labelZoom : 1);
   const mix = (top, bottom, opacity) => {
     const parts = (hex) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
     const below = parts(color(bottom));
@@ -230,18 +243,18 @@ function graphStyle(cy) {
   const isLight = document.documentElement.dataset.theme === "light";
   const iconOf = (node) => (isLight ? lightIconUrl(node.data("lightIcon")) : iconUrl(node.data("icon")));
   const faded = isLight ? 0.55 : 0.35;
-  const showsIcons = () => zoom() >= ICONS_FROM;
+  const showsIcons = () => zoomLooks(zoom()).icons;
   const fill = (node) => (showsIcons() ? "circle" : node.data("color"));
   const folderColor = mix("text", "canvas", FOLDER_OPACITY);
   const dimmed = (name) => mix(name, "area", faded);
   // Names are either readable or gone, never half visible.
-  const visibleFrom = (level) => () => (zoom() >= level ? 1 : 0);
+  const visibleIf = (look) => () => (zoomLooks(zoom())[look] ? 1 : 0);
   const size = (node) => nameSize(node, zoom());
-  // Links would get too thin to see.
   // While the graph changes to another commit, only animateChange moves things.
-  const fadeTime = () => (cy?.scratch("isChanging") ? 0 : 150);
-  const steadyWidth = (width) => () => width / Math.min(Math.max(zoom(), 0.25), 1);
-  const listedSize = () => Math.min(Math.max(12, 9 / zoom()), LIST_FONT);
+  // Nobody sees the others fade.
+  const fadeTime = (element) => (cy?.isChanging || !isInView(element) ? 0 : FADE_TIME);
+  const steadyWidth = (width) => () => width / zoomLooks(zoom()).lines;
+  const listedSize = () => zoomLooks(zoom()).listed;
   const bundleWidth = (edge) =>
     steadyWidth(Math.min(1.5 * Math.sqrt(edge.data("count")), MAX_BUNDLE_WIDTH))();
   // Thicker lines have longer dashes.
@@ -270,7 +283,7 @@ function graphStyle(cy) {
         "text-margin-y": 4,
         "text-outline-color": color("canvas"),
         "text-outline-width": 2,
-        "text-opacity": visibleFrom(NAMES_FROM),
+        "text-opacity": visibleIf("names"),
         "transition-property": "opacity, text-opacity, background-color, border-color, color",
         "transition-duration": fadeTime,
       },
@@ -477,22 +490,145 @@ function graphStyle(cy) {
       },
     },
     // Larger names would reach the next column.
-    { selector: ".listed", style: { "font-size": listedSize, "text-opacity": visibleFrom(LIST_NAMES_FROM) } },
+    { selector: ".listed", style: { "font-size": listedSize, "text-opacity": visibleIf("listNames") } },
     { selector: ".unnamed", style: { "text-opacity": 0 } },
   ];
 }
 
 // Labels depend on the zoom. Updating in steps keeps zooming smooth.
 function followZoom(cy) {
+  let shown = null;
   const update = () => {
     const step = 2 ** (Math.round(Math.log2(cy.zoom()) * 6) / 6);
-    if (step === cy.scratch("labelZoom")) return;
-    cy.scratch("labelZoom", step);
-    cy.style().update();
+    if (step === cy.labelZoom) return;
+    // Not in cy.scratch(), which would update the style of the whole graph.
+    cy.labelZoom = step;
+    const next = zoomLooks(step);
+    const changes = (name) => !shown || shown[name] !== next[name];
+    // Only updates what looks different, because large graphs have thousands of elements.
+    let affected = cy.nodes(".key, .near, .legible, .active");
+    const looks = [
+      ...(changes("icons") ? ["background-color", "background-image", "background-opacity"] : []),
+      ...(changes("names") ? ["text-opacity"] : []),
+    ];
+    if (looks.length) affected = affected.union(setLooks(cy, cy.nodes().difference(affected), looks));
+    if (changes("listed") || changes("listNames")) affected = affected.union(cy.nodes(".listed, .folder"));
+    if (changes("lines")) affected = affected.union(cy.edges().filter((edge) => !setLineWidth(cy, edge)));
+    shown = next;
+    affected.updateStyle();
     cy.emit("namesize");
   };
   cy.on("zoom", update);
   update();
+}
+
+// Updates some properties of the nodes. Doing this for thousands of nodes with
+// updateStyle() takes long, above all because every node gets its own transition.
+// Returns the nodes that need updateStyle() nevertheless.
+function setLooks(cy, nodes, names) {
+  const fades = [];
+  const others = nodes.filter((node) => {
+    const own = node[0]._private;
+    if (own.styleDirty || own.transitioning || names.some((name) => own.style[name]?.bypass)) return true;
+    for (const name of names) {
+      const before = own.style[name];
+      const value = before?.mapping?.value(node);
+      if (value === undefined || value === before.mapping.prevFnValue) continue;
+      const after = { ...cy.style().parse(name, value), mapping: { ...before.mapping, prevFnValue: value } };
+      own.style[name] = after;
+      own.styleCache = null;
+      const canFade = name === "background-color" || name === "text-opacity";
+      if (canFade && !cy.isChanging && isInView(node)) {
+        own.style[name] = before;
+        fades.push({ own, name, before, after, shown: before });
+      }
+    }
+    return false;
+  });
+  if (fades.length) fade(cy, fades);
+  return others;
+}
+
+// Does the same as the transitions of Cytoscape, but for all nodes at once.
+function fade(cy, fades) {
+  const mix = ({ before, after }, progress) => {
+    if (progress === 1) return after;
+    const between = (from, to) => from + (to - from) * progress;
+    if (!Array.isArray(after.value)) {
+      const value = between(before.value, after.value);
+      return { ...after, value, pfValue: value, strValue: `${value}` };
+    }
+    const value = after.value.map((part, index) => Math.round(between(before.value[index], part)));
+    return { ...after, value, strValue: `rgb(${value.join(",")})` };
+  };
+  const show = (progress) => {
+    fades = fades.filter((item) => {
+      const { own, name, shown, after } = item;
+      const current = own.style[name];
+      if (current !== shown) {
+        // Something else changed it meanwhile, maybe only until its transition ends.
+        if (current?.bypassed === shown) current.bypassed = after;
+        return false;
+      }
+      item.shown = mix(item, progress);
+      own.style[name] = item.shown;
+      own.styleCache = null;
+      return true;
+    });
+  };
+  let start;
+  const step = (now) => {
+    if (cy.destroyed()) return;
+    start ??= now;
+    const progress = Math.min((now - start) / FADE_TIME, 1);
+    show(progress);
+    cy.renderer().redrawHint("eles", true);
+    cy.renderer().redraw();
+    if (progress < 1 && fades.length) requestAnimationFrame(step);
+  };
+  show(0);
+  requestAnimationFrame(step);
+}
+
+// Updates the width of a line and what depends on it, which is much faster than
+// updating its style. Returns false for lines that need more than that.
+function setLineWidth(cy, edge) {
+  const own = edge[0]._private;
+  const { style, rscratch: line, rstyle: drawn } = own;
+  const { width } = style;
+  const isSimple = !own.styleDirty && width?.mapping && !width.bypass && drawn.clean
+    && !style["line-dash-pattern"]?.mapping && ["straight", "multibezier"].includes(line.edgeType);
+  if (!isSimple) return false;
+  const value = width.mapping.value(edge);
+  if (value === width.value) return true;
+  style.width = {
+    ...width, value, pfValue: value, strValue: `${value}px`, mapping: { ...width.mapping, prevFnValue: value },
+  };
+  own.styleCache = null;
+  own.bbCache = null;
+  const renderer = cy.renderer();
+  renderer.findEndpoints(edge);
+  renderer.storeAllpts(edge);
+  renderer.storeEdgeProjections(edge);
+  renderer.calculateArrowAngles(edge);
+  Object.assign(drawn, {
+    srcX: line.arrowStartX, srcY: line.arrowStartY,
+    tgtX: line.arrowEndX, tgtY: line.arrowEndY,
+    midX: line.midX, midY: line.midY,
+  });
+  return true;
+}
+
+// Everything in graphStyle that depends on the zoom, except for nameSize.
+function zoomLooks(zoom) {
+  return {
+    icons: zoom >= ICONS_FROM,
+    names: zoom >= NAMES_FROM,
+    listNames: zoom >= LIST_NAMES_FROM,
+    listed: Math.min(Math.max(12, 9 / zoom), LIST_FONT),
+    // Links would get too thin to see.
+    lines: Math.min(Math.max(zoom, 0.25), 1),
+  };
 }
 
 // Chrome and Brave draw canvases on the graphics card, which leaves rough edges.
@@ -506,38 +642,171 @@ function preferSmoothEdges() {
 }
 
 // Cytoscape keeps bitmaps of all elements and scales them to the current zoom,
-// which looks blurry. This draws the elements themselves. Only large graphs use
-// the bitmaps while they move, because they would not move smoothly otherwise.
+// which looks blurry. This draws the elements themselves. While the graph only
+// moves, it shifts the finished picture and draws what appears at the edges.
+//
+// The processor draws the smoothest edges, but is too slow for zooming large graphs.
+// Meanwhile, the graphics card draws them, with the same resolution.
 function drawSharply(cy) {
   const renderer = cy.renderer();
-  let moving = false;
+  const { notify, redrawHint, render } = renderer;
+  const layer = renderer.NODE;
+  // The view that the canvas shows, or null if anything but the view changed.
+  let drawn = null;
+  let isViewOnly = false;
   let timer;
   const redraw = () => {
     renderer.redrawHint("eles", true);
     renderer.redraw();
   };
-  for (const name of ["drawLayeredElements", "drawCachedElements"]) {
-    const drawBitmaps = renderer[name];
-    renderer[name] = (context, elements, pixelRatio, extent) => {
-      if (moving) {
-        drawBitmaps.call(renderer, context, elements, pixelRatio, extent);
-        return;
+  // The canvas of the graphics card, which covers the usual one while zooming.
+  let quick = null;
+  let canBeQuick = hasGraphicsCard();
+  let isZooming = false;
+  let lastZoom = null;
+  let zoomTimer;
+  const createQuick = () => {
+    const canvas = renderer.data.canvases[layer].cloneNode();
+    quick = canvas.getContext("2d", { willReadFrequently: false });
+    canvas.addEventListener("contextlost", () => {
+      canBeQuick = false;
+      isZooming = false;
+      redraw();
+    });
+    renderer.data.canvases[layer].after(canvas);
+  };
+  const followZooming = () => {
+    if (canBeQuick && isLarge(cy) && !cy.isChanging && lastZoom !== null && cy.zoom() !== lastZoom) {
+      isZooming = true;
+    }
+    lastZoom = cy.zoom();
+  };
+  // Counts from the end of a frame, because a slow one can take longer than this.
+  const waitForRest = () => {
+    if (!isZooming || zoomTimer) return;
+    zoomTimer = setTimeout(() => {
+      zoomTimer = null;
+      isZooming = false;
+      redraw();
+    }, 150);
+  };
+  cy.on("zoom", () => {
+    clearTimeout(zoomTimer);
+    zoomTimer = null;
+  });
+  const drawLayer = (context, elements, pixelRatio, extent) => {
+    if (context !== renderer.data.contexts[layer] || (!isZooming && !quick)) {
+      drawElements(context, elements, pixelRatio, extent);
+      return;
+    }
+    if (!quick) createQuick();
+    quick.canvas.style.visibility = isZooming ? "visible" : "hidden";
+    if (isZooming) {
+      quick.setTransform(1, 0, 0, 1, 0, 0);
+      quick.clearRect(0, 0, quick.canvas.width, quick.canvas.height);
+      quick.setTransform(context.getTransform());
+    }
+    drawElements(isZooming ? quick : context, elements, pixelRatio, extent);
+  };
+  const drawElements = (context, elements, pixelRatio, extent) => {
+    const margin = 20 / cy.zoom();
+    const area = extent
+      && { x1: extent.x1 - margin, y1: extent.y1 - margin, x2: extent.x2 + margin, y2: extent.y2 + margin };
+    for (const element of elements) {
+      if (!area || overlaps(element.boundingBox(), area)) renderer.drawElement(context, element);
+    }
+  };
+  renderer.drawLayeredElements = drawLayer;
+  renderer.drawCachedElements = drawElements;
+  // Without the bitmaps, there is no need to keep track of when they are outdated.
+  renderer.onUpdateEleCalcsFns.length = 0;
+
+  renderer.notify = (name, elements) => {
+    isViewOnly = name === "viewport";
+    notify.call(renderer, name, elements);
+    isViewOnly = false;
+  };
+  renderer.redrawHint = (group, isNeeded) => {
+    if (group === "eles" && isNeeded && !isViewOnly) drawn = null;
+    redrawHint.call(renderer, group, isNeeded);
+  };
+  renderer.render = (options) => {
+    const needsRedraw = renderer.data.canvasNeedsRedraw;
+    if (options?.forcedContext) {
+      render.call(renderer, options);
+      return;
+    }
+    followZooming();
+    if (isZooming) drawn = null;
+    if (needsRedraw[layer] && drawn) needsRedraw[layer] = !shiftPicture();
+    const isRedrawn = needsRedraw[layer];
+    render.call(renderer, options);
+    waitForRest();
+    if (isRedrawn && !isZooming) drawn = { zoom: cy.zoom(), pan: { ...cy.pan() }, ratio: renderer.getPixelRatio(), boxes: null };
+  };
+
+  // How far the picture is from where it should be, in pixels of the screen.
+  const distance = () => ({
+    x: (cy.pan("x") - drawn.pan.x) * drawn.ratio,
+    y: (cy.pan("y") - drawn.pan.y) * drawn.ratio,
+  });
+  // Returns false if the picture has to be drawn again.
+  const shiftPicture = () => {
+    const { zoom, ratio, pan } = drawn;
+    if (cy.zoom() !== zoom || renderer.getPixelRatio() !== ratio) return false;
+    const exact = distance();
+    // Only whole pixels keep the picture sharp.
+    const x = Math.round(exact.x);
+    const y = Math.round(exact.y);
+    const isExact = Math.hypot(exact.x - x, exact.y - y) < 0.01;
+    if (!isExact && !isLarge(cy)) return false;
+    const context = renderer.data.contexts[layer];
+    const { canvas } = context;
+    const { width, height } = canvas;
+    if (Math.abs(x) >= width || Math.abs(y) >= height) return false;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.globalCompositeOperation = "copy";
+    context.drawImage(canvas, x, y);
+    context.globalCompositeOperation = "source-over";
+    pan.x += x / ratio;
+    pan.y += y / ratio;
+    drawn.isShifted = true;
+    const elements = renderer.getCachedZSortedEles().nondrag;
+    drawn.boxes ||= elements.map((element) => ({ element, box: element.boundingBox() }));
+    const strips = [
+      { left: x > 0 ? 0 : width + x, top: 0, width: Math.abs(x), height },
+      { left: Math.max(x, 0), top: y > 0 ? 0 : height + y, width: width - Math.abs(x), height: Math.abs(y) },
+    ];
+    for (const strip of strips) {
+      if (!strip.width || !strip.height) continue;
+      const scale = zoom * ratio;
+      // Thick lines and arrows are a little larger than their bounding boxes.
+      const margin = 20 * ratio;
+      const area = {
+        x1: (strip.left - margin - pan.x * ratio) / scale,
+        y1: (strip.top - margin - pan.y * ratio) / scale,
+        x2: (strip.left + strip.width + margin - pan.x * ratio) / scale,
+        y2: (strip.top + strip.height + margin - pan.y * ratio) / scale,
+      };
+      context.save();
+      context.beginPath();
+      context.rect(strip.left, strip.top, strip.width, strip.height);
+      context.clip();
+      context.translate(pan.x * ratio, pan.y * ratio);
+      context.scale(scale, scale);
+      for (const { element, box } of drawn.boxes) {
+        if (overlaps(box, area)) renderer.drawElement(context, element);
       }
-      for (const element of elements) {
-        const box = element.boundingBox();
-        const isInView = !extent || (box.x1 <= extent.x2 && box.x2 >= extent.x1
-          && box.y1 <= extent.y2 && box.y2 >= extent.y1);
-        if (!isInView) continue;
-        renderer.drawElement(context, element);
-      }
-    };
-  }
+      context.restore();
+    }
+    return true;
+  };
   // Cytoscape rounds the size of its canvases down. With a page zoom like 110%,
   // the browser then stretches them a little, which blurs everything.
   const matchCanvasSize = renderer.matchCanvasSize;
   renderer.matchCanvasSize = (container) => {
     matchCanvasSize.call(renderer, container);
-    for (const canvas of renderer.data.canvases) {
+    for (const canvas of [...renderer.data.canvases, ...(quick ? [quick.canvas] : [])]) {
       for (const [side, length] of [["width", container.clientWidth], ["height", container.clientHeight]]) {
         const pixels = Math.round(length * devicePixelRatio);
         // Setting the size also clears the canvas.
@@ -552,12 +821,10 @@ function drawSharply(cy) {
   cy.resize();
 
   cy.on("viewport", () => {
-    if (cy.elements().length < 1000) return;
-    moving = true;
     clearTimeout(timer);
+    // The edges of lines can be slightly different where parts were added.
     timer = setTimeout(() => {
-      moving = false;
-      redraw();
+      if (drawn?.isShifted) redraw();
     }, 150);
   });
   // Moving the window to another screen can change the number of pixels.
@@ -571,9 +838,100 @@ function drawSharply(cy) {
   watchScreen();
 }
 
+function hasGraphicsCard() {
+  const options = { failIfMajorPerformanceCaveat: true };
+  const context = document.createElement("canvas").getContext("webgl", options);
+  context?.getExtension("WEBGL_lose_context")?.loseContext();
+  return Boolean(context);
+}
+
+function isLarge(cy) {
+  // Unlike elements(), this does not copy all of them.
+  return cy.mutableElements().length >= LARGE_GRAPH;
+}
+
+function isInView(element) {
+  const cy = element.cy();
+  if (element.isEdge() || !isLarge(cy)) return true;
+  const { x1, y1, x2, y2 } = cy.extent();
+  const { x, y } = element.position();
+  const margin = 300;
+  return x > x1 - margin && x < x2 + margin && y > y1 - margin && y < y2 + margin;
+}
+
+function overlaps(box, area) {
+  return box.x1 <= area.x2 && box.x2 >= area.x1 && box.y1 <= area.y2 && box.y2 >= area.y1;
+}
+
 function arrange(cy, grouped, covered) {
   if (grouped) arrangeFolders(cy, covered);
   else arrangeFreely(cy);
+}
+
+// Change this together with the code that arranges the graph.
+const LAYOUT_VERSION = 1;
+
+// Arranging a large graph takes long, so the browser remembers the last result for
+// each view. It only stores numbers and a checksum of what they depend on.
+function rememberLayout(cy, name, covered, arrangeAll) {
+  if (!isLarge(cy)) {
+    arrangeAll();
+    return;
+  }
+  const files = cy.nodes(".file").not(".hidden");
+  const folders = cy.nodes(".folder").not(".hidden");
+  const edges = shownElements(cy).edges();
+  const key = checksum([
+    LAYOUT_VERSION, cy.width(), cy.height(), covered?.top, covered?.bottom,
+    ...files.map((node) => [node.id(), node.degree(), ...["size", "folder", "room", "name"].map((field) => node.data(field))]),
+    ...folders.map((node) => [node.id(), node.data("labelWidth"), JSON.stringify(node.data("space"))]),
+    ...edges.map((edge) => edge.id()),
+  ].join("\n"));
+  const stored = readLayout(name);
+  if (stored?.key === key) {
+    cy.batch(() => {
+      files.forEach((node, index) => {
+        const [x, y, isAbove] = stored.files[index];
+        node.position({ x, y });
+        node.toggleClass("above", Boolean(isAbove));
+      });
+      folders.forEach((node, index) => node.data(stored.folders[index]));
+      edges.forEach((edge, index) => edge.data(stored.edges[index]));
+    });
+    return;
+  }
+  arrangeAll();
+  const layout = {
+    key,
+    files: files.map((node) => [node.position("x"), node.position("y"), node.hasClass("above") ? 1 : 0]),
+    folders: folders.map((node) => ({ minWidth: node.data("minWidth"), minHeight: node.data("minHeight") })),
+    edges: edges.map((edge) => ({ curve: edge.data("curve"), route: edge.data("route") })),
+  };
+  layouts.set(name, layout);
+  try {
+    localStorage.setItem(`layout-${name}`, JSON.stringify(layout));
+  } catch {
+    // There is not enough room. It is still in "layouts" until the page closes.
+    localStorage.removeItem(`layout-${name}`);
+  }
+}
+
+const layouts = new Map();
+function readLayout(name) {
+  if (!layouts.has(name)) layouts.set(name, JSON.parse(localStorage.getItem(`layout-${name}`)));
+  return layouts.get(name);
+}
+
+// Two different texts practically never have the same checksum.
+function checksum(text) {
+  let first = 0xdeadbeef;
+  let second = 0x41c6ce57;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    first = Math.imul(first ^ code, 2654435761);
+    second = Math.imul(second ^ code, 1597334677);
+  }
+  return `${first >>> 0}-${second >>> 0}-${text.length}`;
 }
 
 // Cytoscape's own ":visible" lags behind while elements are fading.
@@ -599,6 +957,10 @@ function fit(cy, { top, bottom }) {
 // Connected nodes find their place by forces: all nodes repel each other, links
 // and folders pull together. Unconnected nodes form a loose ring around them.
 function arrangeFreely(cy) {
+  rememberLayout(cy, "free", null, () => findFreePlaces(cy));
+}
+
+function findFreePlaces(cy) {
   const visible = cy.nodes(".file").not(".hidden").toArray();
   const byFolder = (a, b) => a.data("folder").localeCompare(b.data("folder"));
   const connected = visible.filter((node) => node.degree() > 0).sort(byFolder);
@@ -913,7 +1275,7 @@ function uncoveredArea(cy, { top, bottom }) {
 // may also have their name at another angle or smaller. "area" is the part of
 // the graph that is visible.
 function placeNames(cy, sides, area) {
-  const zoom = cy.scratch("labelZoom");
+  const zoom = cy.labelZoom;
   const nodes = cy.nodes(".file").not(".hidden").toArray();
   const size = 60;
   const areas = new Map();
@@ -1051,8 +1413,8 @@ function changeElements(cy, { nodes, edges }) {
   const renamed = new Set(oldIds.values());
   if (!isStill) fadeOut(cy, leaving.filter((element) => !renamed.has(element.id())));
 
-  cy.scratch("isChanging", true);
-  cy.elements().stop(true).removeStyle();
+  cy.isChanging = true;
+  cy.elements().stop(true).filter(hasOwnStyle).removeStyle();
   leaving.not(".folder").remove();
   const isNew = ({ data }) => cy.getElementById(data.id).empty();
   const added = { nodes: nodes.filter(isNew), edges: edges.filter(isNew) };
@@ -1093,7 +1455,7 @@ function changeElements(cy, { nodes, edges }) {
     });
     const done = () => {
       changing.removeStyle();
-      cy.scratch("isChanging", false);
+      cy.isChanging = false;
     };
     // The next change stops these animations, so that "done" is never called.
     if (animations.length) Promise.all(animations.map((animation) => animation.play().promise())).then(done);
@@ -1242,58 +1604,133 @@ function simulate(points, springs, room) {
   const rounds = Math.round(Math.min(Math.max(8e8 / (count * count + 1), 40), 400));
   // Distant nodes ignore each other, which keeps separate groups close.
   const reach = (240 * room) ** 2;
+  // Plain arrays of numbers are several times faster than objects.
+  const x = Float64Array.from(points, (point) => point.x);
+  const y = Float64Array.from(points, (point) => point.y);
+  const vx = new Float64Array(count);
+  const vy = new Float64Array(count);
+  const radius = Float64Array.from(points, (point) => point.radius);
+  const degree = Float64Array.from(points, (point) => point.degree);
+  const indexes = new Map(points.map((point, index) => [point, index]));
+  const from = Int32Array.from(springs, ([start]) => indexes.get(start));
+  const to = Int32Array.from(springs, ([, end]) => indexes.get(end));
+  const folderIndexes = new Map();
+  const folder = Int32Array.from(points, (point) => {
+    if (!folderIndexes.has(point.folder)) folderIndexes.set(point.folder, folderIndexes.size);
+    return folderIndexes.get(point.folder);
+  });
+  const centerX = new Float64Array(folderIndexes.size);
+  const centerY = new Float64Array(folderIndexes.size);
+  const members = new Float64Array(folderIndexes.size);
+  for (const index of folder) members[index] += 1;
+  // Whole blocks of nodes are often too far away. The nodes are sorted by folder,
+  // so those of a block are close together.
+  const size = 32;
+  const blockCount = Math.ceil(count / size);
+  const [left, right, top, bottom] = [0, 0, 0, 0].map(() => new Float64Array(blockCount));
+
   for (let round = 0; round < rounds; round++) {
     const heat = (1 - round / rounds) ** 1.5;
-
-    for (let i = 0; i < count; i++) {
-      const a = points[i];
-      for (let j = i + 1; j < count; j++) {
-        const b = points[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const squared = dx * dx + dy * dy + 1;
-        if (squared > reach) continue;
-        let force = (520 * room * room * heat) / squared;
-        const space = a.radius + b.radius + 18 * room;
-        if (squared < space * space) force += 0.35 * (space / Math.sqrt(squared) - 1);
-        a.vx -= dx * force;
-        a.vy -= dy * force;
-        b.vx += dx * force;
-        b.vy += dy * force;
+    for (let block = 0; block < blockCount; block++) {
+      left[block] = top[block] = Infinity;
+      right[block] = bottom[block] = -Infinity;
+      for (let i = block * size; i < Math.min((block + 1) * size, count); i++) {
+        left[block] = Math.min(left[block], x[i]);
+        right[block] = Math.max(right[block], x[i]);
+        top[block] = Math.min(top[block], y[i]);
+        bottom[block] = Math.max(bottom[block], y[i]);
       }
     }
 
-    for (const [from, to] of springs) {
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const length = Math.hypot(dx, dy) + 0.01;
-      const wanted = 44 * room + from.radius + to.radius;
-      const force = ((length - wanted) / length) * heat / Math.min(from.degree, to.degree);
-      // The better connected end moves less.
-      const share = from.degree / (from.degree + to.degree);
-      from.vx += dx * force * (1 - share);
-      from.vy += dy * force * (1 - share);
-      to.vx -= dx * force * share;
-      to.vy -= dy * force * share;
+    for (let i = 0; i < count; i++) {
+      const ax = x[i];
+      const ay = y[i];
+      let avx = vx[i];
+      let avy = vy[i];
+      for (let block = Math.floor((i + 1) / size); block < blockCount; block++) {
+        const farX = Math.max(left[block] - ax, ax - right[block], 0);
+        const farY = Math.max(top[block] - ay, ay - bottom[block], 0);
+        if (farX * farX + farY * farY > reach) continue;
+        const end = Math.min((block + 1) * size, count);
+        for (let j = Math.max(i + 1, block * size); j < end; j++) {
+          const dx = x[j] - ax;
+          const dy = y[j] - ay;
+          const squared = dx * dx + dy * dy + 1;
+          if (squared > reach) continue;
+          let force = (520 * room * room * heat) / squared;
+          const space = radius[i] + radius[j] + 18 * room;
+          if (squared < space * space) force += 0.35 * (space / Math.sqrt(squared) - 1);
+          avx -= dx * force;
+          avy -= dy * force;
+          vx[j] += dx * force;
+          vy[j] += dy * force;
+        }
+      }
+      vx[i] = avx;
+      vy[i] = avy;
     }
 
-    const centers = {};
-    for (const point of points) {
-      const center = (centers[point.folder] ||= { x: 0, y: 0, count: 0 });
-      center.x += point.x;
-      center.y += point.y;
-      center.count += 1;
+    for (let spring = 0; spring < from.length; spring++) {
+      const a = from[spring];
+      const b = to[spring];
+      const dx = x[b] - x[a];
+      const dy = y[b] - y[a];
+      const length = Math.hypot(dx, dy) + 0.01;
+      const wanted = 44 * room + radius[a] + radius[b];
+      const force = ((length - wanted) / length) * heat / Math.min(degree[a], degree[b]);
+      // The better connected end moves less.
+      const share = degree[a] / (degree[a] + degree[b]);
+      vx[a] += dx * force * (1 - share);
+      vy[a] += dy * force * (1 - share);
+      vx[b] -= dx * force * share;
+      vy[b] -= dy * force * share;
     }
-    for (const point of points) {
-      const center = centers[point.folder];
-      point.vx += ((center.x / center.count - point.x) * 0.06 - point.x * 0.1) * heat;
-      point.vy += ((center.y / center.count - point.y) * 0.06 - point.y * 0.1) * heat;
-      point.vx *= 0.6;
-      point.vy *= 0.6;
-      point.x += point.vx;
-      point.y += point.vy;
+
+    centerX.fill(0);
+    centerY.fill(0);
+    for (let i = 0; i < count; i++) {
+      centerX[folder[i]] += x[i];
+      centerY[folder[i]] += y[i];
+    }
+    for (let i = 0; i < count; i++) {
+      const center = folder[i];
+      vx[i] += ((centerX[center] / members[center] - x[i]) * 0.06 - x[i] * 0.1) * heat;
+      vy[i] += ((centerY[center] / members[center] - y[i]) * 0.06 - y[i] * 0.1) * heat;
+      vx[i] *= 0.6;
+      vy[i] *= 0.6;
+      x[i] += vx[i];
+      y[i] += vy[i];
     }
   }
+  points.forEach((point, index) => Object.assign(point, { x: x[index], y: y[index] }));
+}
+
+// Tells whether an element has a style besides that of graphStyle, from an animation.
+function hasOwnStyle(element) {
+  return Object.values(element[0]._private.style).some((property) => property?.bypass);
+}
+
+function moveIntoFolders(cy, nodes) {
+  const parentOf = (node) => `folder:${node.data("folder")}`;
+  const moving = nodes.filter((node) => node.data("parent") !== parentOf(node));
+  if (moving.length < nodes.length) {
+    moving.forEach((node) => node.move({ parent: parentOf(node) }));
+    return;
+  }
+  // Moving all files of a folder at once is much faster.
+  const files = new Map();
+  moving.forEach((node) => {
+    if (!files.has(parentOf(node))) files.set(parentOf(node), cy.collection());
+    files.get(parentOf(node)).merge(node);
+  });
+  for (const [parent, children] of files) children.move({ parent });
+  // The layout depends on the order of the links, which is that of the other files.
+  const order = new Map(nodes.map((node, index) => [node.id(), index]));
+  nodes.forEach((node) => {
+    const other = ({ _private: { data } }) =>
+      (data.source === data.target ? -1 : order.get(data.source === node.id() ? data.target : data.source));
+    node[0]._private.edges.sort((a, b) => other(a) - other(b));
+  });
 }
 
 function setFolders(cy, nodes, grouped) {
@@ -1303,7 +1740,7 @@ function setFolders(cy, nodes, grouped) {
     edge.toggleClass("crossing", grouped && edge.source().data("folder") !== edge.target().data("folder"));
   });
   // Moving a node to another parent would leave a running fade unfinished forever.
-  nodes.stop(true).removeStyle();
+  nodes.stop(true).filter(hasOwnStyle).removeStyle();
   if (!grouped) {
     nodes.move({ parent: null });
     cy.nodes(".folder").remove();
@@ -1319,15 +1756,16 @@ function setFolders(cy, nodes, grouped) {
       classes: "folder",
     };
   }));
-  nodes.forEach((node) => {
-    const parent = `folder:${node.data("folder")}`;
-    if (node.data("parent") !== parent) node.move({ parent });
-  });
+  moveIntoFolders(cy, nodes);
   cy.nodes(".folder").filter((folder) => folder.children().empty()).remove();
 }
 
 // Lists the files of each folder in columns and places the folders.
-function arrangeFolders(cy, { top, bottom }) {
+function arrangeFolders(cy, covered) {
+  rememberLayout(cy, "folders", covered, () => findFolderPlaces(cy, covered));
+}
+
+function findFolderPlaces(cy, { top, bottom }) {
   const rowPitch = 32;
   const columnGap = 32;
   const border = 16;
@@ -1409,6 +1847,69 @@ function bundleLinks(cy) {
   }
 }
 
+const NOTHING = [];
+// Finds things by their place without going through all of them.
+class Grid {
+  constructor(size) {
+    this.size = size;
+    this.cells = new Map();
+  }
+
+  // Small whole numbers are the fastest keys. Places that are very far apart can
+  // share a cell, which only means that there is more to look at.
+  key(column, row) {
+    return ((column & 0x7fff) << 15) | (row & 0x7fff);
+  }
+
+  add(item, { x1, y1, x2, y2 }) {
+    for (let column = Math.floor(x1 / this.size); column <= x2 / this.size; column++) {
+      for (let row = Math.floor(y1 / this.size); row <= y2 / this.size; row++) {
+        const key = this.key(column, row);
+        if (!this.cells.has(key)) this.cells.set(key, []);
+        this.cells.get(key).push(item);
+      }
+    }
+  }
+
+  // Returns everything that may be at a point.
+  at(x, y) {
+    return this.cells.get(this.key(Math.floor(x / this.size), Math.floor(y / this.size))) || NOTHING;
+  }
+}
+
+// Returns a function that tells whether a point is in one of the boxes. It is asked
+// millions of times, so squares that are completely free or covered are known.
+function blockedPlaces(boxes) {
+  const size = 16;
+  const left = Math.min(...boxes.map((box) => box.x1));
+  const top = Math.min(...boxes.map((box) => box.y1));
+  const columns = Math.ceil((Math.max(...boxes.map((box) => box.x2)) - left) / size) + 1;
+  const rows = Math.ceil((Math.max(...boxes.map((box) => box.y2)) - top) / size) + 1;
+  const [COVERED, MIXED] = [1, 2];
+  const squares = new Uint8Array(boxes.length ? columns * rows : 0);
+  const grid = new Grid(200);
+  for (const box of boxes) {
+    grid.add(box, box);
+    for (let row = Math.floor((box.y1 - top) / size); row <= (box.y2 - top) / size; row++) {
+      for (let column = Math.floor((box.x1 - left) / size); column <= (box.x2 - left) / size; column++) {
+        const x = left + column * size;
+        const y = top + row * size;
+        const isCovered = x > box.x1 && x + size < box.x2 && y > box.y1 && y + size < box.y2;
+        const square = row * columns + column;
+        if (squares[square] !== COVERED) squares[square] = isCovered ? COVERED : MIXED;
+      }
+    }
+  }
+  return (x, y) => {
+    const column = Math.floor((x - left) / size);
+    const row = Math.floor((y - top) / size);
+    if (column < 0 || row < 0 || column >= columns || row >= rows) return false;
+    const square = squares[row * columns + column];
+    if (square !== MIXED) return square === COVERED;
+    return grid.at(x, y).some((box) => x > box.x1 && x < box.x2 && y > box.y1 && y < box.y2);
+  };
+}
+
 // Chooses where the lines between folders start and end, and how they bend, so that
 // they cross few other folders. The history keeps this in "known" and only shows "area".
 function routeBundles(cy, known = new Map(), area = null) {
@@ -1418,7 +1919,9 @@ function routeBundles(cy, known = new Map(), area = null) {
     return { id: folder.id(), x1, y1, x2, y2, x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
   });
   const boxOf = new Map(boxes.map((box) => [box.id, box]));
-  const taken = [];
+  const isBlocked = blockedPlaces(boxes.map(({ x1, y1, x2, y2 }) =>
+    ({ x1: x1 - 6, y1: y1 - 6, x2: x2 + 6, y2: y2 + 6 })));
+  const taken = new Grid(50);
   // Points on the four sides, as close to the other folder as possible.
   const sides = (box, other, shift) => {
     const within = (value, from, to) => Math.min(Math.max(value, from + 16), Math.max(to - 16, from + 16));
@@ -1427,24 +1930,27 @@ function routeBundles(cy, known = new Map(), area = null) {
     return [
       { x: box.x1, y, outX: -1, outY: 0 }, { x: box.x2, y, outX: 1, outY: 0 },
       { x, y: box.y1, outX: 0, outY: -1 }, { x, y: box.y2, outX: 0, outY: 1 },
-    ];
+    ].map((point) => ({ ...point, crowding: crowding(point) }));
   };
-  const crowding = (point) => taken.filter(({ x, y }) => Math.hypot(point.x - x, point.y - y) < 14).length * 60;
+  const crowding = (point) =>
+    taken.at(point.x, point.y).filter(({ x, y }) => Math.hypot(point.x - x, point.y - y) < 14).length * 60;
   const rate = (from, to, bend, limit) => {
-    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
     const length = Math.hypot(dx, dy);
+    let cost = length / 8 + Math.abs(bend) / 4 + from.crowding + to.crowding;
+    if (cost >= limit) return cost;
     const middle = { x: (from.x + to.x) / 2 - (dy / length) * bend, y: (from.y + to.y) / 2 + (dx / length) * bend };
     // Lines leave a folder to the outside.
     const leaves = (point) => (middle.x - point.x) * point.outX + (middle.y - point.y) * point.outY > 4;
     if (!leaves(from) || !leaves(to)) return Infinity;
-    let cost = length / 8 + Math.abs(bend) / 4 + crowding(from) + crowding(to);
     const steps = Math.ceil(length / 10);
     for (let step = 1; step < steps && cost < limit; step++) {
       const t = step / steps;
       const x = (1 - t) ** 2 * from.x + 2 * t * (1 - t) * middle.x + t ** 2 * to.x;
       const y = (1 - t) ** 2 * from.y + 2 * t * (1 - t) * middle.y + t ** 2 * to.y;
-      if (boxes.some((box) => x > box.x1 - 6 && x < box.x2 + 6 && y > box.y1 - 6 && y < box.y2 + 6
-        && Math.min(Math.hypot(x - from.x, y - from.y), Math.hypot(x - to.x, y - to.y)) > 8)) cost += 12;
+      if (isBlocked(x, y)
+        && Math.min(Math.hypot(x - from.x, y - from.y), Math.hypot(x - to.x, y - to.y)) > 8) cost += 12;
       if (area && !isInside({ left: x - 6, right: x + 6, top: y - 6, bottom: y + 6 }, area)) cost += 50;
     }
     return cost;
@@ -1452,7 +1958,8 @@ function routeBundles(cy, known = new Map(), area = null) {
   const remember = (edge, route) => {
     for (const end of ["source", "target"]) {
       const { x, y } = edge[end]().position();
-      taken.push({ x: x + route[end].x, y: y + route[end].y });
+      const point = { x: x + route[end].x, y: y + route[end].y };
+      taken.add(point, { x1: point.x - 14, y1: point.y - 14, x2: point.x + 14, y2: point.y + 14 });
     }
     known.set(edge.id(), route);
     edge.data("route", route);
@@ -1468,8 +1975,9 @@ function routeBundles(cy, known = new Map(), area = null) {
     const [source, target] = [boxOf.get(edge.source().id()), boxOf.get(edge.target().id())];
     let best = { cost: Infinity };
     for (const shift of [0, 18, -18, 36, -36]) {
+      const ends = sides(target, source, shift);
       for (const from of sides(source, target, shift)) {
-        for (const to of sides(target, source, shift)) {
+        for (const to of ends) {
           for (const bend of [0, 24, -24, 60, -60, 110, -110, 180, -180, 280, -280, 400, -400]) {
             const cost = rate(from, to, bend, best.cost);
             if (cost < best.cost) best = { cost, from, to, bend };
@@ -1541,8 +2049,9 @@ function placeFolders(boxes, links, canvasRatio) {
 function linkedGroups(boxes, links) {
   const neighbors = new Map();
   for (const { from, to } of links) {
-    neighbors.set(from, [...(neighbors.get(from) || []), to]);
-    neighbors.set(to, [...(neighbors.get(to) || []), from]);
+    for (const box of [from, to]) if (!neighbors.has(box)) neighbors.set(box, []);
+    neighbors.get(from).push(to);
+    neighbors.get(to).push(from);
   }
   const seen = new Set();
   const groups = [];
@@ -1567,38 +2076,45 @@ function setLayers(boxes, links) {
   // as possible pointing backwards: it takes folders that nothing depends on
   // first, folders without dependencies last, and otherwise the one with the
   // largest surplus of outgoing links.
-  const remaining = new Set(boxes);
+  const totals = new Map(boxes.map((box) => [box, { out: 0, in: 0 }]));
+  const linksOf = new Map(boxes.map((box) => [box, []]));
+  for (const link of links) {
+    const { from, to, count } = link;
+    totals.get(from).out += count;
+    totals.get(to).in += count;
+    linksOf.get(from).push(link);
+    linksOf.get(to).push(link);
+  }
   const start = [];
   const end = [];
-  while (remaining.size) {
-    const totals = new Map([...remaining].map((box) => [box, { out: 0, in: 0 }]));
-    for (const { from, to, count } of links) {
-      if (!remaining.has(from) || !remaining.has(to)) continue;
-      totals.get(from).out += count;
-      totals.get(to).in += count;
-    }
+  while (totals.size) {
     const entries = [...totals];
     const last = entries.find(([, total]) => total.out === 0);
     const next = last || entries.find(([, total]) => total.in === 0)
       || entries.reduce((a, b) => (b[1].out - b[1].in > a[1].out - a[1].in ? b : a));
     if (last) end.unshift(next[0]);
     else start.push(next[0]);
-    remaining.delete(next[0]);
+    totals.delete(next[0]);
+    for (const { from, to, count } of linksOf.get(next[0])) {
+      if (totals.has(from)) totals.get(from).out -= count;
+      if (totals.has(to)) totals.get(to).in -= count;
+    }
   }
   const order = [...start, ...end];
   const rank = new Map(order.map((box, index) => [box, index]));
-  const forward = links.filter(({ from, to }) => rank.get(from) < rank.get(to));
+  const forward = new Map(order.map((box) => [box,
+    linksOf.get(box).filter(({ from, to }) => rank.get(from) < rank.get(to))]));
 
   for (const box of order) box.layer = 0;
   for (const box of order) {
-    for (const { from, to } of forward) {
+    for (const { from, to } of forward.get(box)) {
       if (from === box) to.layer = Math.max(to.layer, box.layer + 1);
     }
   }
   // Folders that nothing depends on move next to their first dependency.
   for (const box of order) {
-    const targets = forward.filter(({ from }) => from === box).map(({ to }) => to.layer);
-    if (targets.length && !forward.some(({ to }) => to === box)) box.layer = Math.min(...targets) - 1;
+    const targets = forward.get(box).filter(({ from }) => from === box).map(({ to }) => to.layer);
+    if (targets.length && !forward.get(box).some(({ to }) => to === box)) box.layer = Math.min(...targets) - 1;
   }
 }
 
@@ -1607,7 +2123,11 @@ function placeLayers(group, links, maxHeight) {
   const layerGap = 16;
   const layers = [];
   for (const box of group) (layers[box.layer] ||= []).push(box);
-  const own = links.filter(({ from }) => group.includes(from));
+  const own = new Map(group.map((box) => [box, []]));
+  for (const link of links) {
+    own.get(link.from)?.push(link);
+    if (link.to !== link.from) own.get(link.to)?.push(link);
+  }
   const places = new Map();
   let width = 0;
   let height = 0;
@@ -1644,8 +2164,7 @@ function placeLayers(group, links, maxHeight) {
     const wanted = new Map(group.map((box) => {
       let sum = 0;
       let total = 0;
-      for (const { from, to, count } of own) {
-        if (from !== box && to !== box) continue;
+      for (const { from, to, count } of own.get(box)) {
         const other = from === box ? to : from;
         sum += (places.get(other).y + other.height / 2) * count;
         total += count;
@@ -1682,17 +2201,8 @@ function placeInRows(boxes, rowWidth) {
 // Bends each arrow around the files between its ends, so that it does not look
 // like a link to one of them. Names and folder titles are avoided too, but matter less.
 function bendArrows(cy, edges = shownElements(cy).edges().not(".bundle")) {
-  const size = 40;
-  const areas = new Map();
-  const addArea = (area) => {
-    for (let column = Math.floor(area.left / size); column <= area.right / size; column++) {
-      for (let row = Math.floor(area.top / size); row <= area.bottom / size; row++) {
-        const key = `${column},${row}`;
-        if (!areas.has(key)) areas.set(key, []);
-        areas.get(key).push(area);
-      }
-    }
-  };
+  const areas = new Grid(40);
+  const addArea = (area) => areas.add(area, { x1: area.left, y1: area.top, x2: area.right, y2: area.bottom });
   cy.nodes(".file").not(".hidden").forEach((node) => {
     const { x, y } = node.position();
     const radius = node.data("size") / 2 + 4;
@@ -1707,7 +2217,7 @@ function bendArrows(cy, edges = shownElements(cy).edges().not(".bundle")) {
     addArea({ cost: 8, left: x1 + 16, right: x1 + 20 + folder.data("labelWidth"), top: y1 + 8, bottom: y1 + 30 });
   });
 
-  const rate = (from, to, ends, length, bend) => {
+  const rate = (from, to, ends, length, bend, limit) => {
     const middle = {
       x: (from.x + to.x) / 2 - (to.y - from.y) * bend,
       y: (from.y + to.y) / 2 + (to.x - from.x) * bend,
@@ -1715,11 +2225,11 @@ function bendArrows(cy, edges = shownElements(cy).edges().not(".bundle")) {
     // Prefer gentle bends when nothing else differs.
     let cost = 5 * Math.abs(bend);
     const steps = Math.ceil(length / 8);
-    for (let step = 1; step < steps; step++) {
+    for (let step = 1; step < steps && cost < limit; step++) {
       const t = step / steps;
       const x = (1 - t) ** 2 * from.x + 2 * t * (1 - t) * middle.x + t ** 2 * to.x;
       const y = (1 - t) ** 2 * from.y + 2 * t * (1 - t) * middle.y + t ** 2 * to.y;
-      for (const area of areas.get(`${Math.floor(x / size)},${Math.floor(y / size)}`) || []) {
+      for (const area of areas.at(x, y)) {
         const inside = x > area.left && x < area.right && y > area.top && y < area.bottom;
         if (inside && !ends.includes(area.id)) cost += area.cost;
       }
@@ -1737,7 +2247,7 @@ function bendArrows(cy, edges = shownElements(cy).edges().not(".bundle")) {
       // In pixels, so that long arrows do not swing across the whole graph.
       for (const pixels of [12, -12, 24, -24, 36, -36, 48, -48, 60, -60, 72, -72, 90, -90, 110, -110]) {
         const bend = pixels / Math.max(length, Math.abs(pixels) * 1.5);
-        const cost = rate(from, to, ends, length, bend);
+        const cost = rate(from, to, ends, length, bend, best.cost);
         if (cost < best.cost) best = { bend, cost };
         if (cost < 1) break;
       }

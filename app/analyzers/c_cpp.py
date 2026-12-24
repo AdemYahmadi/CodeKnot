@@ -2,7 +2,6 @@
 
 import posixpath
 from collections import defaultdict
-from collections.abc import Set
 from functools import lru_cache
 from pathlib import Path
 
@@ -39,24 +38,21 @@ class CCppAnalyzer(Analyzer):
     def handles(self, path: Path) -> bool:
         return path.suffix in CPP_ENDINGS | {".c", ".h"}
 
-    def analyze(self, path: Path, root: Path, files: Set[str]) -> dict:
-        source = path.read_bytes()
-        file = path.relative_to(root).as_posix()
+    def read(self, source: bytes) -> list[str]:
         tree = Parser(CPP).parse(source)
         found = QueryCursor(INCLUDES).captures(tree.root_node).get("path", [])
+        return [node.text.decode(errors="replace") for node in found]
 
-        project = frozenset(files)
-        targets = set()
-        for node in found:
-            if target := resolve(node.text.decode(errors="replace"), file, project):
-                targets.add(target)
+    def link(self, file: str, content: list[str], files: frozenset[str]) -> dict:
+        path = Path(file)
+        targets = {resolve(include, file, files) for include in content} - {None}
 
         # Both languages use .h, so headers follow the rest of the project.
         is_cpp = path.suffix in CPP_ENDINGS
         if path.suffix == ".h":
-            is_cpp = is_mostly_cpp(project)
+            is_cpp = is_mostly_cpp(files)
         language = "c++" if is_cpp else "c"
-        graph = file_graph(file, language, source, targets, "include")
+        graph = file_graph(file, language, targets, "include")
 
         # A source file that includes the header of the same name implements it.
         if path.suffix in CPP_SOURCES | {".c"}:

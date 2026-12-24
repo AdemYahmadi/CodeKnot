@@ -33,18 +33,14 @@ class JavaScriptAnalyzer(Analyzer):
     def handles(self, path: Path) -> bool:
         return path.suffix in {".js", ".jsx", ".mjs", ".cjs"}
 
-    def analyze(self, path: Path, root: Path, files: Set[str]) -> dict:
-        source = path.read_bytes()
-        file = path.relative_to(root).as_posix()
+    def read(self, source: bytes) -> list[str]:
         tree = Parser(JAVASCRIPT).parse(source)
         strings = QueryCursor(IMPORTS).captures(tree.root_node).get("source", [])
+        return [string.text.decode(errors="replace")[1:-1] for string in strings]
 
-        targets = set()
-        for string in strings:
-            name = string.text.decode(errors="replace")[1:-1]
-            if target := resolve(name, file, files):
-                targets.add(target)
-        return file_graph(file, "javascript", source, targets)
+    def link(self, file: str, content: list[str], files: frozenset[str]) -> dict:
+        targets = {resolve(name, file, files) for name in content} - {None}
+        return file_graph(file, "javascript", targets)
 
 
 def resolve(name: str, file: str, files: Set[str]) -> str | None:

@@ -32,17 +32,21 @@ class ComposeAnalyzer(Analyzer):
     def handles(self, path: Path) -> bool:
         return is_compose_file(path)
 
-    def analyze(self, path: Path, root: Path, files: Set[str]) -> dict:
-        source = path.read_bytes()
-        file = path.relative_to(root).as_posix()
-        graph = file_graph(file, "docker compose", source, set())
+    def read(self, source: bytes) -> dict | None:
+        """Return the services, or None if the file is not valid."""
         try:
             data = yaml.load(source, ComposeLoader)
         except (yaml.YAMLError, ValueError):
+            return None
+        return as_dict(as_dict(data).get("services"))
+
+    def link(self, file: str, content: dict | None, files: frozenset[str]) -> dict:
+        graph = file_graph(file, "docker compose", set())
+        if content is None:
             graph["nodes"][0]["meta"]["error"] = "not valid YAML"
             return graph
 
-        services = as_dict(as_dict(data).get("services"))
+        services = content
         for name, service in services.items():
             service_id = f"service:{file}:{name}"
             graph["nodes"].append(

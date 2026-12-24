@@ -1,9 +1,9 @@
 """Java analyzer: finds imports and classes of the same package with Tree-sitter."""
 
 from collections import defaultdict
-from collections.abc import Set
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 import tree_sitter_java
 from tree_sitter import Language, Parser, Query, QueryCursor
@@ -26,40 +26,54 @@ NAMES = Query(
 )
 
 
+class JavaNames(NamedTuple):
+    packages: list[list[str]]
+    # Each one with whether it ends with a wildcard.
+    imports: list[tuple[list[str], bool]]
+    declared: set[str]
+    used: set[str]
+
+
 class JavaAnalyzer(Analyzer):
     def handles(self, path: Path) -> bool:
         return path.suffix == ".java"
 
-    def analyze(self, path: Path, root: Path, files: Set[str]) -> dict:
-        source = path.read_bytes()
-        file = path.relative_to(root).as_posix()
+    def read(self, source: bytes) -> JavaNames:
         tree = Parser(JAVA).parse(source)
         found = QueryCursor(NAMES).captures(tree.root_node)
-        classes = java_files(frozenset(files))
-
-        targets = set()
-        known = {text(node) for node in found.get("declared", [])}
-        packages = [text(node).split(".") for node in found.get("package", [])]
-        packages = packages or [file.split("/")[:-1]]
+        imports = []
         for statement in found.get("import", []):
             children = statement.named_children
             name = next(text(c) for c in children if c.type.endswith("identifier"))
-            parts = name.split(".")
+            imports.append((name.split("."), children[-1].type == "asterisk"))
+        return JavaNames(
+            packages=[text(node).split(".") for node in found.get("package", [])],
+            imports=imports,
+            declared={text(node) for node in found.get("declared", [])},
+            used={text(node) for node in found.get("used", [])},
+        )
+
+    def link(self, file: str, content: JavaNames, files: frozenset[str]) -> dict:
+        classes = java_files(files)
+        targets = set()
+        known = set(content.declared)
+        packages = content.packages or [file.split("/")[:-1]]
+        for parts, is_wildcard in content.imports:
             target = resolve_import(parts, file, classes)
             if target:
                 targets.add(target)
-            if children[-1].type != "asterisk":
+            if not is_wildcard:
                 known.add(parts[-1])
             elif not target:
-                packages.append(parts)
+                packages = [*packages, parts]
 
         # Classes of the same package or a wildcard import are used by name only.
-        for name in {text(node) for node in found.get("used", [])} - known:
+        for name in content.used - known:
             for package in packages:
                 if target := find_class(package, name, file, classes):
                     targets.add(target)
                     break
-        return file_graph(file, "java", source, targets)
+        return file_graph(file, "java", targets)
 
 
 def text(node) -> str:
