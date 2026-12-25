@@ -1,11 +1,8 @@
-// Runs the Python server of a project folder.
-
 const { app } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-// The folder that contains the folder "app" with the Python code.
 const ROOT = app.isPackaged ? process.resourcesPath : path.join(__dirname, "..");
 const WEB_DIR = path.join(ROOT, "app", "web");
 
@@ -15,16 +12,15 @@ function findPython() {
   return fs.existsSync(python) ? python : "python3";
 }
 
-// Apps that are not started from a terminal do not find a git from Homebrew.
 function searchPath() {
+  // Adds the Homebrew folders, so that git is found.
   const folders = (process.env.PATH || "/usr/bin:/bin").split(":");
   const others = ["/opt/homebrew/bin", "/usr/local/bin"].filter((folder) => !folders.includes(folder));
   return [...others, ...folders].join(":");
 }
 
-// Resolves with the address of the server and a function that stops it.
 function startServer(folder) {
-  // Ignores Python settings of the user, and never writes into the app.
+  // Starts the Python server and returns its address.
   const server = spawn(findPython(), ["-E", "-s", "-B", "-m", "app", "--desktop", folder], {
     cwd: ROOT,
     env: { ...process.env, PATH: searchPath() },

@@ -1,5 +1,3 @@
-"""Dockerfile analyzer: finds base images and copied files."""
-
 import io
 import json
 import posixpath
@@ -86,8 +84,6 @@ def split_words(value: str) -> list[str]:
 
 
 def expand(text: str, variables: dict[str, str]) -> str:
-    """Fill in variables. Unknown ones without a default stay as they are."""
-
     def replace(match: re.Match) -> str:
         value = variables.get(match[1] or match[2], match[3])
         return match[0] if value is None else value
@@ -97,7 +93,6 @@ def expand(text: str, variables: dict[str, str]) -> str:
 
 def find_copied(pattern: str, file: str, files: Set[str]) -> list[str]:
     """Return the project files that a COPY source refers to."""
-    # The build folder is unknown: try the Dockerfile's folder, then its parents.
     folder = posixpath.dirname(file)
     while True:
         path = posixpath.normpath(posixpath.join(folder, pattern.lstrip("/")))
@@ -118,7 +113,6 @@ def find_copied(pattern: str, file: str, files: Set[str]) -> list[str]:
 
 
 def image_node(name: str) -> dict:
-    """Return the node of a container image."""
     name = name.removesuffix(":latest")
     return {
         "id": f"image:{name}",

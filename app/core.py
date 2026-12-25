@@ -1,5 +1,3 @@
-"""Language-independent core: scans a folder and builds the graph."""
-
 import hashlib
 import os
 import shutil
@@ -22,7 +20,7 @@ ANALYZERS = load_analyzers()
 
 
 def build_graph(folder: str | Path) -> dict:
-    """Return the graph of a folder as {"nodes": [...], "links": [...]}."""
+    """Return the nodes and links of a folder."""
     root = Path(folder).resolve()
     hashes = dict.fromkeys(find_files(root))
     sources, errors = {}, {}
@@ -44,11 +42,7 @@ def build_graph(folder: str | Path) -> dict:
 
 
 def link_files(hashes: dict[str, bytes | None]) -> dict:
-    """Return the graph of files, given the hashes of their contents.
-
-    The contents must be known from read_contents(). Files without a known
-    content become nodes without links.
-    """
+    """Return the graph of files, given the hashes of their contents."""
     known = frozenset(hashes)
     nodes = {
         file: {"id": file, "kind": "file", "language": None, "meta": {}}
@@ -74,15 +68,11 @@ def link_files(hashes: dict[str, bytes | None]) -> dict:
     return {"nodes": list(nodes.values()), "links": list(links.values())}
 
 
-# The number of lines and what the analyzer found, by analyzer and content hash.
 contents: dict[tuple[Analyzer, bytes], tuple[int, Any]] = {}
 
 
-# Most commits change files without adding or removing any. Then the links of all
-# other files stay the same.
 @lru_cache(maxsize=4)
 def known_results(files: frozenset[str]) -> dict[tuple[str, bytes], dict]:
-    """Return the results of link() so far for a project with these files."""
     return {}
 
 
@@ -95,7 +85,6 @@ def read_contents(hashes: dict[str, bytes | None], sources: dict[bytes, bytes]) 
         source = sources[content_hash]
         return len(source.splitlines()), analyzer.read(source)
 
-    # The parsers can run at the same time.
     with ThreadPoolExecutor(4) as executor:
         contents.update(zip(wanted, executor.map(read, wanted)))
 
@@ -106,7 +95,7 @@ def unknown_contents(hashes: dict[str, bytes | None]) -> set[tuple[Analyzer, byt
 
 
 def hash_content(source: bytes) -> bytes:
-    """Return the same hash as git, so that commits can reuse the results."""
+    """Return the same hash as git."""
     header = b"blob %d\0" % len(source)
     return hashlib.sha1(header + source, usedforsecurity=False).hexdigest().encode()
 
@@ -122,7 +111,7 @@ def is_project_file(file: str) -> bool:
 
 
 def find_files(root: Path) -> list[str]:
-    """Return all project files relative to root, with forward slashes."""
+    """Return all project files relative to root."""
     files = git_files(root) or walk_files(root)
     return sorted(
         file
@@ -134,14 +123,11 @@ def find_files(root: Path) -> list[str]:
 def has_git() -> bool:
     git = shutil.which("git")
     if sys.platform == "darwin" and git == "/usr/bin/git":
-        # Without Apple's developer tools, this git only asks to install them.
         return subprocess.run(["xcode-select", "-p"], capture_output=True).returncode == 0
     return git is not None
 
 
 def git_files(root: Path) -> set[str]:
-    """Return the files git does not ignore, or nothing outside a repository."""
-    # A scanned project must not be able to start its own fsmonitor program.
     if not has_git():
         return set()
     command = ["git", "-c", "core.fsmonitor=false", "-C", str(root), "ls-files"]

@@ -1,7 +1,5 @@
-// Where the window opens. "area" is the part of a display without menu bar and Dock.
-
-// Moves and shrinks the window until all of it is on the display.
 function fitBounds({ x, y, width, height }, area) {
+  // Keeps the whole window on the display.
   const size = { width: Math.min(width, area.width), height: Math.min(height, area.height) };
   return {
     ...size,
@@ -10,7 +8,6 @@ function fitBounds({ x, y, width, height }, area) {
   };
 }
 
-// In the middle, and higher than wide on a vertical display.
 function usualBounds(area) {
   const width = Math.min(Math.round(area.width * 0.85), 1440);
   const isVertical = area.height > area.width;

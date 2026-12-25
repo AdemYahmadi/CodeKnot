@@ -1,5 +1,3 @@
-"""Command line entry point: python -m app <folder>"""
-
 import argparse
 from pathlib import Path
 

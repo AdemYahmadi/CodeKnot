@@ -1,5 +1,3 @@
-"""Docker Compose analyzer: finds services and what they use."""
-
 import posixpath
 import re
 from collections.abc import Iterator, Set
@@ -33,7 +31,6 @@ class ComposeAnalyzer(Analyzer):
         return is_compose_file(path)
 
     def read(self, source: bytes) -> dict | None:
-        """Return the services, or None if the file is not valid."""
         try:
             data = yaml.load(source, ComposeLoader)
         except (yaml.YAMLError, ValueError):
@@ -74,7 +71,6 @@ def add_service_links(
         node = image_node(expand(str(image), {}))
         graph["nodes"].append(node)
         add_link(graph, service_id, node["id"], "uses_image")
-        # With both "image" and "build", the image is the result of the build.
         user = node["id"]
     if dockerfile := find_dockerfile(service.get("build"), file, files):
         add_link(graph, user, dockerfile, "built_from")
@@ -120,13 +116,12 @@ def mounted_paths(volumes) -> Iterator[str]:
                 yield volume.get("source")
         else:
             path = expand(str(volume), {}).split(":")[0]
-            # Other names are volumes managed by Docker.
             if path.startswith("."):
                 yield path
 
 
 def find_file(path, file: str, files: Set[str]) -> str | None:
-    """Return the project file that a path in the Compose file refers to."""
+    """Return the project file that a path refers to."""
     path = expand(str(path), {})
     target = posixpath.normpath(posixpath.join(posixpath.dirname(file), path))
     return target if target in files else None
@@ -141,7 +136,6 @@ def as_dict(value) -> dict:
 
 
 def as_list(value) -> list:
-    """Compose allows a single value, a list or a mapping in many places."""
     if value is None:
         return []
     return list(value) if isinstance(value, (list, dict)) else [value]

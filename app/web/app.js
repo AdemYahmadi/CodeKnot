@@ -1,10 +1,7 @@
-// Loads the graph and connects it with the side panel.
-
 const byId = (id) => document.getElementById(id);
 const details = byId("details");
 const page = document.documentElement;
 
-// The only place that fetches data, so the desktop app can replace it later.
 async function load(name) {
   const response = await fetch(name);
   const data = await response.json();
@@ -18,8 +15,8 @@ async function readGraph(query) {
   return graph;
 }
 
-// Returns a function that draws another graph instead.
 function drawGraph(graph) {
+  // Draws a graph and returns a function that draws another one instead.
   preferSmoothEdges();
   const cy = cytoscape({
     container: byId("graph"),
@@ -33,13 +30,11 @@ function drawGraph(graph) {
   drawSharply(cy);
 
   let nodes, unconnected, changes, mostUsed;
-  // Where the files are while going through the history, see arrangeCommit.
   const places = {
     true: { files: new Map(), folders: new Map(), bends: new Map() },
     false: { files: new Map() },
   };
   const nameSides = new Map();
-  // What the places need to know about the other commits.
   let otherCommits = { files: [], renames: new Map(), links: null };
   let isShowing = false;
   const hideUnconnected = byId("hide-unconnected");
@@ -52,7 +47,6 @@ function drawGraph(graph) {
     direct: { label: "Direct", title: "Only direct links", find: (node) => node.neighborhood() },
     affected: { label: "Affected", title: "Everything a change may affect", find: (node) => node.predecessors() },
   };
-  // Unless this is "all", only the selected node and what find() returns are visible.
   let focus = "all";
   let selected = null;
 
@@ -66,7 +60,6 @@ function drawGraph(graph) {
     const keepsPlaces = graph.commit && focus === "all";
     if (keepsPlaces) arrangeCommit(cy, groupByFolder.checked, places[groupByFolder.checked], otherCommits, covered());
     hidden.addClass("hidden");
-    // Folders without visible files would stay behind as empty boxes.
     cy.nodes(".folder").forEach((folder) => {
       folder.toggleClass("hidden", folder.children().not(".hidden").empty());
     });
@@ -81,15 +74,12 @@ function drawGraph(graph) {
   };
   const updateNames = () => {
     if (isShowing || !(graph.commit || (graph.compare && !isIdentical(graph)))) return;
-    // The columns in folders already have room for all names.
     if (groupByFolder.checked) {
       nodes.removeClass("unnamed above left right shifted").data({ nameFont: null });
     } else {
       placeNames(cy, nameSides, visibleArea());
     }
   };
-  // The heights that the compare pill, the history player and in small windows the
-  // buttons in the corners take at the edges.
   const covered = () => {
     const compare = byId("compare");
     const { offsetWidth: width, offsetHeight: height } = cy.container();
@@ -99,7 +89,6 @@ function drawGraph(graph) {
       bottom: lower ? height - lower.offsetTop : 0,
     };
   };
-  // Names may use all of the canvas, or more if the user zoomed in.
   const visibleArea = () => {
     const areas = [uncoveredArea(cy, covered()), ...(fittedArea ? [fittedArea] : [])];
     const left = Math.min(...areas.map((area) => area.x1));
@@ -109,7 +98,6 @@ function drawGraph(graph) {
     return { x: (left + right) / 2, y: (top + bottom) / 2, w: right - left, h: bottom - top };
   };
 
-  // The view that shows the whole graph, until the user moves or zooms.
   let fitted = null;
   let fittedArea = null;
   let isFitting = false;
@@ -128,7 +116,6 @@ function drawGraph(graph) {
     fitted = view();
     fittedArea = uncoveredArea(cy, covered());
   };
-  // Glides to the new view when the side panel or a bar changes the size of the canvas.
   const refit = () => {
     const before = view();
     fitGraph();
@@ -141,7 +128,6 @@ function drawGraph(graph) {
   };
   let canvas = { width: cy.width(), height: cy.height() };
   let windowSize = "";
-  // The size that the places of the files were chosen for.
   let arranged = canvas;
   let rearranging;
   cy.on("resize", () => {
@@ -155,17 +141,14 @@ function drawGraph(graph) {
       if (isFitted()) refit();
       return;
     }
-    // Follows the window without delay. Otherwise the middle stays in the middle.
     if (isFitted()) fitGraph();
     else cy.panBy({ x: (canvas.width - before.width) / 2, y: (canvas.height - before.height) / 2 });
     clearTimeout(rearranging);
     rearranging = setTimeout(rearrange, 250);
   });
-  // Cytoscape itself waits until the window keeps its size, and shows a cut graph until then.
   new ResizeObserver(() => isLarge(cy) || cy.resize()).observe(cy.container());
-  // A graph for a wide window would be tiny in a tall one, and one for a small window
-  // leaves more room for names than a large one needs.
   const needsArranging = () => {
+    // Tells whether the graph no longer fits the shape of the window.
     const wider = cy.width() / arranged.width;
     const higher = cy.height() / arranged.height;
     const differs = (ratio, limit) => Math.max(ratio, 1 / ratio) > limit;
@@ -176,13 +159,11 @@ function drawGraph(graph) {
       rearranging = setTimeout(rearrange, 250);
       return;
     }
-    // This takes too long for large graphs.
     if (isLarge(cy) || !isFitted() || focus !== "all" || !needsArranging()) return;
     for (const place of Object.values(places)) {
       for (const map of Object.values(place)) map?.clear?.();
       place.area = null;
     }
-    // Starts like a new page, because the room for names depends on the zoom.
     isShowing = true;
     nameSides.clear();
     nodes.removeClass("unnamed above left right shifted").data({ nameFont: null, nameShift: null });
@@ -193,14 +174,12 @@ function drawGraph(graph) {
     updateNames();
   };
 
-  // What is highlighted while the pointer is not on a node.
   let resting = { active: null, shown: null };
   const highlight = ({ active, shown }) => {
     cy.batch(() => {
       cy.elements().removeClass("faded near legible active lit");
       if (shown) {
         cy.elements().not(".folder").not(shown).addClass("faded");
-        // Too many large names would cover each other.
         shown.nodes().addClass(shown.nodes().length > 24 ? "near" : "near legible");
       }
       if (active) {
@@ -240,10 +219,8 @@ function drawGraph(graph) {
       if (focus === "all") hideUnconnected.checked = onlyChanges.checked = false;
       update();
     }
-    // Everything in the "affected" view belongs to the answer.
     rest(node, focus === "affected" ? cy.elements() : node.closedNeighborhood());
     showNode(node, { open, clear, focus, focusChoices, setFocus });
-    // The panel may have taken the place of the node.
     cy.resize();
     const { x, y } = node.renderedPosition();
     if (staysPut || isFitted()) return;
@@ -268,7 +245,6 @@ function drawGraph(graph) {
   cy.on("mouseover", ".file", ({ target }) => {
     byId("graph").style.cursor = "pointer";
     highlight({ active: target, shown: target.closedNeighborhood() });
-    // There may be no room for the name in the graph.
     byId("graph").title = target.numericStyle("text-opacity") < 0.5 ? fullName(target) : "";
   });
   cy.on("mouseout", ".file", () => {
@@ -309,7 +285,6 @@ function drawGraph(graph) {
   });
   cy.on("namesize", updateNames);
 
-  // In small windows, the graph needs the room. They have their own choice.
   const isSmall = matchMedia("(max-width: 820px)");
   const panelKey = () => (isSmall.matches ? "small-panel" : "panel");
   const showPanel = () => {
@@ -345,7 +320,6 @@ function drawGraph(graph) {
   search.addEventListener("blur", () => {
     results.hidden = true;
   });
-  // Keeps the focus in the search field, or the results would close too early.
   results.addEventListener("mousedown", (event) => event.preventDefault());
   search.addEventListener("input", () => {
     if (selected) release();
@@ -424,7 +398,6 @@ function drawGraph(graph) {
     };
     byId("project-size").textContent = `${count(graph.nodes, "node")}, ${count(graph.links, "link")}`;
     hideUnconnected.parentElement.dataset.hint = `Hide files without links (${unconnected.length})`;
-    // Browsers may keep the switches on after a reload.
     if (!graph.compare || isIdentical(graph)) onlyChanges.checked = false;
     showLegend(graph.nodes);
     clear();
@@ -441,7 +414,6 @@ function drawGraph(graph) {
     animateChange();
     fadePanel();
   };
-  // Choosing other versions loads the page again.
   groupByFolder.checked = Boolean(sessionStorage.getItem("folders"));
   show(graph);
   return show;
@@ -470,7 +442,6 @@ function fileGroup(change, files, open) {
   button.addEventListener("click", () => {
     const above = Number(header.style.getPropertyValue("--above")) + 1;
     const start = () => list.offsetTop - header.offsetHeight * above;
-    // The files are out of sight while the header sticks to an edge without them.
     const isOutOfSight = () => {
       const edge = header.getBoundingClientRect().bottom;
       const { top, bottom } = list.getBoundingClientRect();
@@ -503,7 +474,6 @@ function changedFile(node, open) {
   return button;
 }
 
-// One line for each direction that has links.
 function describeBundle(edge) {
   const { forward, backward } = edge.data();
   const names = [edge.source().data("label"), edge.target().data("label")];
@@ -517,15 +487,12 @@ function describeBundle(edge) {
   });
 }
 
-// The panel is only visible while it has content.
 function showDetails(...content) {
   details.replaceChildren(...content);
   details.hidden = !content.length;
   details.scrollTop = 0;
 }
 
-// Keeps the current content of the panel. The returned function fades it out
-// above the new content.
 function keepPanel() {
   const layer = element("div", "", "fading");
   const content = element("div", "");
@@ -552,14 +519,11 @@ function showMessage(...content) {
 }
 
 const CHANGES = ["added", "changed", "removed", "renamed"];
-// Longer lists of added files start collapsed.
 const MAX_ADDED = 20;
 const MAX_FILES = 300;
-// The groups that the user opened or closed.
 const groupChoices = {};
 
 function comparison(graph, nodes, open) {
-  // The compare pill already says so.
   if (graph.compare && isIdentical(graph)) return [];
   const { links } = graph;
   const count = (change) => links.filter((link) => link.change === change).length;
@@ -572,7 +536,6 @@ function comparison(graph, nodes, open) {
     ...(groups.length ? [] : [element("p", "No file is different.")]),
     ...groups.flatMap(({ change, files }, index) => {
       const [header, list] = fileGroup(change, files, open);
-      // All headers stay visible, so each one leaves room for the others.
       header.style.setProperty("--above", index);
       header.style.setProperty("--below", groups.length - 1 - index);
       return [header, list];
@@ -658,7 +621,6 @@ function item(node, note, open) {
   return button;
 }
 
-// The icon in a ring, as in the graph.
 function marker(node) {
   const result = element("i", "", "marker");
   result.style.setProperty("--color", `var(--${node.data("color")})`);
@@ -671,14 +633,12 @@ const LEGEND_NAMES = {
   javascript: "JavaScript", config: "Docker and YAML", service: "Service", image: "Image", other: "Other",
 };
 
-// Uses the same colors and dashes as the graph.
 function showLegend(nodes) {
   const names = new Map();
   const ranking = rankLanguages(nodes);
   for (const node of nodes) {
     const color = colorName(node, ranking);
     const name = LEGEND_NAMES[color] || node.language[0].toUpperCase() + node.language.slice(1);
-    // Languages can share a color if there are many.
     if (!names.has(color)) names.set(color, new Set());
     names.get(color).add(name);
   }
@@ -723,7 +683,6 @@ function startLegend() {
     button.setAttribute("aria-expanded", isOpen);
   };
   button.addEventListener("click", () => show(legend.hidden));
-  // Both listen before the graph does, so that Escape closes only the legend.
   document.addEventListener("pointerdown", ({ target }) => {
     if (!legend.contains(target) && !button.contains(target)) show(false);
   }, true);
@@ -734,13 +693,11 @@ function startLegend() {
   }, true);
 }
 
-// Waits for versions.js and history.js.
 document.addEventListener("DOMContentLoaded", () => {
   startVersions();
   startLegend();
   byId("search-key").textContent = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
   showMessage(element("p", "Reading the project…"));
-  // Text is measured and drawn on a canvas, which does not wait for the font.
   Promise.all([readGraph(location.search), ...[400, 600].map((weight) => document.fonts.load(`${weight} 12px Inter`))])
     .then(([graph]) => {
       if (!graph.project) throw new Error("CodeKnot was updated. Stop it with Ctrl+C and start it again.");
@@ -750,7 +707,6 @@ document.addEventListener("DOMContentLoaded", () => {
         element("p", window.desktop
           ? "Open a folder that contains your project." : "Start CodeKnot with a folder that contains your project."),
       ]));
-      // Comes first, because the graph leaves room for what this shows.
       if (graph.compare) showVersions({ ...graph.compare, isSame: isIdentical(graph) });
       startHistory(graph, drawGraph(graph));
     })

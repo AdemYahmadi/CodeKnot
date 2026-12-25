@@ -1,5 +1,3 @@
-"""YAML analyzer: finds project files that are mentioned by path."""
-
 import posixpath
 from collections.abc import Iterator, Set
 from pathlib import Path
@@ -15,7 +13,6 @@ class YamlAnalyzer(Analyzer):
         return path.suffix.lower() in {".yml", ".yaml"} and not is_compose_file(path)
 
     def read(self, source: bytes) -> tuple[set[str], str | None]:
-        """Return the words that may be paths, and what is wrong with the file."""
         words = set()
         try:
             for document in yaml.compose_all(source, yaml.SafeLoader):
@@ -39,7 +36,6 @@ def values(document: yaml.Node | None) -> Iterator[str]:
     waiting, seen = [document], set()
     while waiting:
         node = waiting.pop()
-        # Aliases repeat the same node.
         if node is None or id(node) in seen:
             continue
         seen.add(id(node))
@@ -52,10 +48,8 @@ def values(document: yaml.Node | None) -> Iterator[str]:
 
 
 def possible_paths(value: str) -> Iterator[str]:
-    # A value may be a shell command, so check each word.
     for word in value.split():
         word = word.strip("\"'`,;()")
-        # A single word such as "app" is rarely meant as a file.
         if "/" in word or "." in word:
             yield word
 

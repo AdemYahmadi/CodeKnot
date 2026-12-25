@@ -1,6 +1,4 @@
 #!/bin/sh
-# Puts a Python that runs on any computer of this kind, with the libraries of
-# CodeKnot, into the folder "python". It becomes part of the packaged app.
 set -eu
 cd "$(dirname "$0")"
 
@@ -34,13 +32,10 @@ tar -xzf "$ARCHIVE"
 grep -v '^pytest' ../requirements.txt |
   python/bin/python3 -m pip install --quiet --disable-pip-version-check --only-binary :all: --no-compile -r /dev/stdin
 
-# CodeKnot does not use these parts.
 cd python
 rm -rf include share lib/pkgconfig lib/tcl* lib/tk* lib/itcl* lib/thread* lib/libtcl* lib/libtk*
 find bin -mindepth 1 ! -name python3 ! -name python3.14 -delete
 cd lib/python3.14
 rm -rf ensurepip idlelib test tkinter turtledemo pydoc_data config-3.14* site-packages/pip site-packages/pip-*
 rm -f lib-dynload/_tkinter* lib-dynload/_test*
-# The app is read-only, so Python cannot store the compiled files itself. The files
-# that pip has compiled are replaced, because they contain the path of this folder.
 ../../bin/python3 -B -m compileall -q -f --invalidation-mode unchecked-hash .

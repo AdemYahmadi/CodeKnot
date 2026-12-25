@@ -1,5 +1,3 @@
-"""Java analyzer: finds imports and classes of the same package with Tree-sitter."""
-
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
@@ -28,7 +26,6 @@ NAMES = Query(
 
 class JavaNames(NamedTuple):
     packages: list[list[str]]
-    # Each one with whether it ends with a wildcard.
     imports: list[tuple[list[str], bool]]
     declared: set[str]
     used: set[str]
@@ -67,7 +64,6 @@ class JavaAnalyzer(Analyzer):
             elif not target:
                 packages = [*packages, parts]
 
-        # Classes of the same package or a wildcard import are used by name only.
         for name in content.used - known:
             for package in packages:
                 if target := find_class(package, name, file, classes):
@@ -82,7 +78,6 @@ def text(node) -> str:
 
 @lru_cache(maxsize=1)
 def java_files(files: frozenset[str]) -> dict[str, list[str]]:
-    """Return the Java files of the project, grouped by class name."""
     classes = defaultdict(list)
     for file in sorted(files):
         if file.endswith(".java"):
@@ -93,7 +88,6 @@ def java_files(files: frozenset[str]) -> dict[str, list[str]]:
 def resolve_import(
     parts: list[str], file: str, classes: dict[str, list[str]]
 ) -> str | None:
-    # The last parts may name a nested class or a static member.
     for end in range(len(parts), 1, -1):
         if target := find_class(parts[: end - 1], parts[end - 1], file, classes):
             return target
@@ -109,5 +103,4 @@ def find_class(
         for candidate in classes.get(name, [])
         if candidate.split("/")[:-1][-len(package) :] == package
     ]
-    # Modules may contain the same class, so prefer the closest one.
     return max(matches, key=lambda match: closeness(match, file), default=None)

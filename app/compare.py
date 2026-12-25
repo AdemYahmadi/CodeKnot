@@ -1,5 +1,3 @@
-"""Compares the graphs of branches and commits."""
-
 import os
 import posixpath
 import re
@@ -17,11 +15,7 @@ DATE_FORMAT = "format-local:%Y-%m-%d %H:%M"
 
 
 def compare_graphs(folder: str | Path, old: str, new: str | None = None) -> dict:
-    """Return one graph with the nodes and links of both versions.
-
-    Without "new", the current files are compared. Current files that git does
-    not know yet are "untracked".
-    """
+    """Return one graph of both versions. Without new, use the current files."""
     root = Path(folder).resolve()
     versions = {"reversed": bool(new) and is_newer(root, old, new)}
     old_files = list_files(root, old)
@@ -46,12 +40,7 @@ def compare_graphs(folder: str | Path, old: str, new: str | None = None) -> dict
 def mark_changes(
     before: dict, after: dict, is_same_file: Callable[[str], bool], renames: dict[str, str]
 ) -> dict:
-    """Return one graph with the nodes and links of both graphs.
-
-    Everything that differs has a "change": "added", "removed" or, for nodes
-    only, "changed" or "renamed". Renamed files have their old path in
-    "renamedFrom". Their links only differ if they lead to another file.
-    """
+    """Return one graph of both, with everything that differs marked."""
     old_ids, new_ids = ({node["id"] for node in graph["nodes"]} for graph in (before, after))
     renames = {
         new: old for new, old in renames.items()
@@ -80,12 +69,10 @@ def mark_changes(
 
 
 def use_new_paths(graph: dict, paths: dict[str, str]) -> dict:
-    """Return the graph as if its files already had their new paths."""
     ids = dict(paths)
     nodes = []
     for node in graph["nodes"]:
         meta = node["meta"]
-        # Services belong to a file, which is part of their id.
         if meta.get("file") in paths:
             file = meta["file"]
             meta = {**meta, "file": paths[file]}
@@ -99,27 +86,18 @@ def use_new_paths(graph: dict, paths: dict[str, str]) -> dict:
 
 
 def find_renames(root: Path, old: str, new: str | None = None) -> dict[str, str]:
-    """Return the old paths of renamed and moved files by their new paths.
-
-    Without "new", the current files are compared. Git only finds those that it
-    already tracks.
-    """
+    """Return the old paths of renamed files by their new paths."""
     command = ["diff-tree", "-r"] if new else ["-c", "core.fsmonitor=false", "diff-index"]
     output = git(
         root, *command, "-z", "--name-status", "--find-renames", "--diff-filter=R", "--relative",
         find_commit(root, old), *([find_commit(root, new)] if new else []), "--",
     )
-    # Each one is a status, the old path and the new path.
     names = [os.fsdecode(name) for name in output.split(b"\0")]
     return dict(zip(names[2::3], names[1::3]))
 
 
 def list_versions(folder: str | Path, search: str = "", skip: int = 0) -> dict:
-    """Return the branches and one page of commits, both newest first.
-
-    "search" finds branch names, commit messages and the start of hashes.
-    "more" tells whether there are commits after this page.
-    """
+    """Return the branches and one page of commits, newest first."""
     root = Path(folder).resolve()
     branches = []
     if not skip:
@@ -130,7 +108,6 @@ def list_versions(folder: str | Path, search: str = "", skip: int = 0) -> dict:
         )
         for line in output.decode(errors="replace").splitlines():
             target, name, commit, date, title = line.split("\t", 4)
-            # Entries like origin/HEAD only point to another branch.
             if not target and (search.lower() in name.lower() or commit.startswith(search.lower())):
                 branches.append({"name": name, "id": commit, "date": date, "title": title})
 
@@ -149,7 +126,6 @@ def list_versions(folder: str | Path, search: str = "", skip: int = 0) -> dict:
 
 
 def read_commits(root: Path, *options: str) -> list[dict]:
-    """Return commits with the number of files that each one changed in root."""
     output = git(
         root, "-c", "log.showRoot=true", "log", "--no-show-signature",
         "--name-status", "--find-renames", "--diff-merges=first-parent", "--relative",
@@ -166,13 +142,11 @@ def read_commits(root: Path, *options: str) -> list[dict]:
 
 
 def count_changes(statuses: list[str]) -> dict[str, int]:
-    """Count the files by the letter that git uses for their change."""
     counts = {"added": statuses.count("A"), "removed": statuses.count("D"), "renamed": statuses.count("R")}
     return {**counts, "changed": len(statuses) - sum(counts.values())}
 
 
 def untracked_files(root: Path) -> set[str]:
-    """Return the files that git neither tracks nor ignores."""
     output = git(
         root, "-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--exclude-standard"
     )
@@ -180,14 +154,12 @@ def untracked_files(root: Path) -> set[str]:
 
 
 def find_commit(root: Path, revision: str) -> str:
-    """Return the full hash of a branch or commit, or "" if it does not exist."""
     name = f"{revision}^{{commit}}"
     output = git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", name)
     return output.decode().strip()
 
 
 def is_newer(root: Path, revision: str, other: str) -> bool:
-    """Tell whether revision only has commits on top of other."""
     commits = find_commit(root, revision), find_commit(root, other)
     return commits[0] != commits[1] and git(root, "merge-base", *commits).decode().strip() == commits[1]
 
@@ -197,7 +169,6 @@ def describe(root: Path, revision: str) -> dict:
 
 
 def mark(old: dict, new: dict) -> list[dict]:
-    """Return copies of the values of both, with the added and removed ones marked."""
     return [
         {**value} if key in old else {**value, "change": "added"}
         for key, value in new.items()
@@ -209,10 +180,7 @@ def mark(old: dict, new: dict) -> list[dict]:
 def changed_files(
     root: Path, old_files: dict[str, bytes], new_files: dict[str, bytes] | None
 ) -> set[str]:
-    """Return the files with another content, out of those in both versions.
-
-    Without "new_files", the old ones are compared with the current files.
-    """
+    """Return the files whose content differs."""
     current = {}
     if new_files is None:
         current = {file: (root / file).read_bytes() for file in old_files if (root / file).is_file()}
@@ -223,21 +191,18 @@ def changed_files(
 
     def text(file: str, files: dict[str, bytes]) -> bytes:
         source = current[file] if files is new_files and file in current else sources.get(files[file], b"")
-        # Git may convert line endings when it writes files to the project folder.
         return source.replace(b"\r\n", b"\n")
 
     return {file for file in changed if not sources or text(file, old_files) != text(file, new_files)}
 
 
 def version_graph(root: Path, files: dict[str, bytes]) -> dict:
-    """Return the graph of files, given the hashes that git has for them."""
     if not read_files(root, files):
         raise ValueError(f"not all files of this version are available in {root}")
     return link_files(files)
 
 
 def read_files(root: Path, files: dict[str, bytes]) -> bool:
-    """Analyze the contents that are not known yet. Tell whether git has them all."""
     wanted = {content_hash for _, content_hash in unknown_contents(files)}
     sources = read_blobs(root, wanted) if wanted else {}
     if sources is None:
@@ -247,11 +212,7 @@ def read_files(root: Path, files: dict[str, bytes]) -> bool:
 
 
 def list_files(root: Path, revision: str) -> dict[str, bytes]:
-    """Return the project files of a branch or commit with their hashes.
-
-    This only reads from the repository. A checkout would change the project,
-    and could start programs that the project has configured.
-    """
+    """Return the project files of a commit with their hashes."""
     commit = find_commit(root, revision)
     if not commit:
         raise ValueError(f"not a branch or commit in {root}: {revision}")
@@ -273,8 +234,6 @@ def list_files(root: Path, revision: str) -> dict[str, bytes]:
 
 
 def follow(path: str, symlinks: dict[str, str]) -> str:
-    """Return the path that a path leads to after all symlinks."""
-    # Links can lead in circles.
     for _ in range(40):
         parts = path.split("/")
         starts = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
@@ -287,7 +246,6 @@ def follow(path: str, symlinks: dict[str, str]) -> str:
 
 
 def read_blobs(root: Path, blobs: set[bytes]) -> dict[bytes, bytes] | None:
-    """Return the contents of files by their hashes, or None if one is missing."""
     order = list(blobs)
     output = git(root, "cat-file", "--batch", input=b"".join(blob + b"\n" for blob in order))
     contents = {}
@@ -304,7 +262,7 @@ def read_blobs(root: Path, blobs: set[bytes]) -> dict[bytes, bytes] | None:
 
 
 def check_repository(folder: str | Path) -> None:
-    """Raise an error that tells what to do if the folder has no versions."""
+    """Raise an error if the folder has no versions to compare."""
     if not has_git():
         install = "xcode-select --install" if sys.platform == "darwin" else "sudo apt install git"
         raise ValueError(
@@ -323,13 +281,11 @@ def check_repository(folder: str | Path) -> None:
         raise ValueError(
             "This folder is not a git repository. Compare and History need the commits of a repository."
         )
-    # For example, git does not trust folders of other users.
     raise ValueError(f"Git cannot read this folder. {error}")
 
 
 def git(root: Path, *arguments: str, input: bytes | None = None) -> bytes:
     """Return the output of a git command, or nothing if it fails."""
-    # Git must not download files that are missing in a partial clone.
     environment = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
     try:
         result = subprocess.run(

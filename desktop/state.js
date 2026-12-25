@@ -1,5 +1,3 @@
-// Remembers the window and the theme in a file of the user.
-
 const { app } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -10,7 +8,6 @@ function readState() {
   try {
     return JSON.parse(fs.readFileSync(file(), "utf8"));
   } catch {
-    // The first start, or the file is damaged.
     return {};
   }
 }

@@ -10,8 +10,6 @@
   font-weight: 600;
 }
 
-/* The graph reads these colors too, see graph.js. Orange and red only mean
-   changed and removed. Green means added, or Python where nothing is compared. */
 :root {
   color-scheme: dark;
   --canvas: #0e0e11;
@@ -135,7 +133,6 @@ h1 {
   line-height: 24px;
 }
 
-/* Icons */
 
 svg {
   display: block;
@@ -164,7 +161,6 @@ svg {
   color: var(--text);
 }
 
-/* Everything that floats above the page looks the same. */
 .panel,
 .popover,
 [data-tip]::after {
@@ -194,7 +190,6 @@ svg {
   }
 }
 
-/* Names of icon buttons, shown at the side given by data-tip. */
 [data-tip] {
   position: relative;
 }
@@ -219,7 +214,6 @@ svg {
   transition-delay: 0.3s;
 }
 
-/* It would cover what the button has just opened. */
 [data-tip][aria-pressed="true"]::after,
 [data-tip][aria-expanded="true"]::after {
   display: none;
@@ -241,13 +235,11 @@ svg {
   top: calc(100% + 8px);
 }
 
-/* Near the right edge, they would be cut off. */
 .zoom [data-tip]::after,
 #close-compare::after {
   right: 0;
 }
 
-/* Layout */
 
 #rail {
   z-index: 2;
@@ -323,8 +315,6 @@ header {
   display: none;
 }
 
-/* In the desktop app on macOS, the top bar is also the title bar. It goes over the
-   whole width, and the rail starts below it. */
 [data-titlebar] #rail {
   margin-top: 48px;
 }
@@ -351,7 +341,6 @@ header {
   flex: 1;
 }
 
-/* Search */
 
 .finder {
   position: relative;
@@ -428,7 +417,6 @@ kbd {
   display: none !important;
 }
 
-/* Compare bar */
 
 #compare {
   position: absolute;
@@ -520,7 +508,6 @@ kbd {
   background: var(--control);
 }
 
-/* Message and date of a version. */
 .tip {
   position: absolute;
   top: calc(100% + 12px);
@@ -623,8 +610,6 @@ kbd {
   margin: 8px;
 }
 
-/* Headings and rows have the same height, and the list shows a whole number of
-   them. Together with snapping, no row is ever cut off. */
 #picker-list {
   --row: 44px;
   max-height: calc(var(--row) * 9);
@@ -750,7 +735,6 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* Right panel */
 
 #details {
   position: relative;
@@ -773,14 +757,12 @@ kbd {
   padding-right: 28px;
 }
 
-/* The headers of the groups stick to the edges of the panel. */
 #details:has(.group),
 #details:has(.group) > .fading {
   padding-top: 0;
   padding-bottom: 0;
 }
 
-/* Keeps files that get the focus from staying behind the headers. */
 #details:has(.group) {
   scroll-padding: 144px 0;
 }
@@ -933,7 +915,6 @@ kbd {
   grid-template-columns: 28px minmax(0, max-content) minmax(56px, 1fr) auto;
 }
 
-/* Long folders lose their beginning, the end says more. */
 .changed-file .folder {
   margin-left: 8px;
   color: var(--secondary);
@@ -971,17 +952,14 @@ kbd {
   background-image: var(--light-icon);
 }
 
-/* History player */
 
 #history {
   z-index: 1;
-  /* In the middle, but without covering the controls in the corners. */
   --right: max(118px, 50% - 440px);
   --left: max(var(--tools-width) + 24px, 50% - 440px);
   right: var(--right);
   left: var(--left);
   display: none;
-  /* Fills the room, except with only a few commits. */
   width: max-content;
   max-width: calc(100% - var(--left) - var(--right));
   height: 56px;
@@ -1013,7 +991,6 @@ kbd {
   }
 }
 
-/* Two rows: the commit, and the timeline below it. */
 @container (max-width: 620px) {
   #history {
     width: auto;
@@ -1048,13 +1025,11 @@ kbd {
     flex: 1 1 0;
   }
 
-  /* Would be cut off at the right edge. */
   #new-version .tip {
     right: 0;
     left: auto;
   }
 
-  /* Starts the second row. */
   #only-changes-row {
     flex: 1 0 calc(100% - 60px);
   }
@@ -1093,7 +1068,6 @@ kbd {
 
 .play {
   fill: currentColor;
-  /* A triangle in a circle looks centered a little further right. */
   translate: 0.5px;
 }
 
@@ -1136,8 +1110,6 @@ kbd {
   white-space: nowrap;
 }
 
-/* One bar per commit. The slider above them is invisible, and its thumb is as
-   wide as the space of one bar. */
 .timeline {
   --space: 8px;
   --bar: 8px;
@@ -1147,7 +1119,6 @@ kbd {
   height: 32px;
   min-width: min(80px, var(--width));
   max-width: var(--width);
-  /* Gets narrower long before the commit does. */
   flex: 1 1000000 auto;
 }
 
@@ -1246,7 +1217,6 @@ kbd {
   cursor: default;
 }
 
-/* Graph */
 
 main {
   --tools-width: 176px;
@@ -1266,7 +1236,6 @@ main {
   bottom: 12px;
 }
 
-/* What the last commit showed, while it fades out. */
 canvas.fading {
   position: absolute;
   inset: 0;
@@ -1283,13 +1252,11 @@ canvas.fading {
   overflow: hidden;
 }
 
-/* Copies the drawing to the screen pixel by pixel, without smoothing it again. */
 #graph canvas,
 canvas.fading {
   image-rendering: pixelated;
 }
 
-/* Compare and History without git. */
 [data-problem] :is(#graph, #message, #details, .tools, .zoom) {
   visibility: hidden;
 }
@@ -1353,7 +1320,6 @@ canvas.fading {
   content: attr(data-hint);
 }
 
-/* The checkbox covers its label and stays invisible. */
 .tools input {
   position: absolute;
   inset: 0;

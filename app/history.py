@@ -1,5 +1,3 @@
-"""Goes through the commits of a project."""
-
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -12,19 +10,8 @@ from app.core import contents, find_analyzer, is_project_file
 
 
 def list_history(folder: str | Path) -> dict:
-    """Return the commits of the project, oldest first.
-
-    If the folder is only a part of a repository, commits that did not change it
-    are left out.
-
-    The "files" of a commit are the numbers of files that it changed. The other
-    "files" are all that ever existed, and "renames" are their old and new paths.
-
-    Merged branches count as one commit. Otherwise files would appear and
-    disappear between the commits of branches that were worked on in parallel.
-    """
+    """Return the commits, oldest first. Merged branches count as one."""
     root = Path(folder).resolve()
-    # Even with the path of the whole repository, git would leave out empty commits.
     paths = ["--", "."] if git(root, "rev-parse", "--show-prefix").strip() else []
     output = git(
         root, "-c", "core.quotePath=false", "-c", "log.showRoot=true",
@@ -47,7 +34,6 @@ def list_history(folder: str | Path) -> dict:
             if len(known) == len(paths):
                 statuses.append(status[0])
             elif known:
-                # Only one of the two paths belongs to the project.
                 statuses.append("D" if known[0] == paths[0] else "A")
         commit["files"] = count_changes(statuses)
         commits.append(commit)
@@ -55,7 +41,7 @@ def list_history(folder: str | Path) -> dict:
 
 
 def commit_graph(folder: str | Path, commit: str) -> dict:
-    """Return the graph of a commit, with the changes since the commit before."""
+    """Return the graph of a commit with its changes."""
     root = Path(folder).resolve()
     parent = find_commit(root, f"{commit}^")
     before, old_files = read_commit(root, parent) if parent else ({"nodes": [], "links": []}, {})
@@ -67,21 +53,14 @@ def commit_graph(folder: str | Path, commit: str) -> dict:
     return {**graph, "commit": commit}
 
 
-# Going from commit to commit needs each of them twice.
 @lru_cache(maxsize=8)
 def read_commit(root: Path, commit: str) -> tuple[dict, dict[str, bytes]]:
-    """Return the graph of a commit without changes, and the hashes of its files."""
     files = list_files(root, commit)
     return version_graph(root, files), files
 
 
 def link_changes(folder: str | Path, commit: str) -> dict:
-    """Tell whether a commit added or removed links.
-
-    This only reads the files that the commit changed, which is much faster than
-    two complete graphs. Links of other files only change if files were added,
-    removed or renamed as well.
-    """
+    """Tell whether a commit added or removed links."""
     root = Path(folder).resolve()
     result = {"added": False, "removed": False}
     parent = find_commit(root, f"{commit}^")
@@ -91,7 +70,6 @@ def link_changes(folder: str | Path, commit: str) -> dict:
         changes = {link.get("change") for link in commit_graph(root, commit)["links"]}
         return {change: change in changes for change in result}
 
-    # Each change is ":<old mode> <new mode> <old hash> <new hash> <status>" and a path.
     fields = git(
         root, "diff-tree", "-r", "-z", "--no-renames", "--no-abbrev", "--relative", parent, commit
     ).split(b"\0")

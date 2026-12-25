@@ -1,21 +1,14 @@
-// Chooses the two versions of a comparison. The address of the page holds them,
-// so that reloading and going back work.
-
 const versions = { old: "", new: "", ...Object.fromEntries(new URLSearchParams(location.search)) };
 const versionButtons = { old: byId("old-version"), new: byId("new-version") };
 const picker = byId("picker");
 const pickerSearch = byId("picker-search");
 const pickerList = byId("picker-list");
 const CURRENT_FILES = { title: "Current files", note: "With changes that are not committed" };
-// Hash, message and date of the chosen versions, as far as they are known.
 const versionDetails = {};
 
-// Which version is being chosen, or null while the picker is closed.
 let picking = null;
-// The latest request. Answers to older ones are ignored.
 let request = null;
 let typing;
-// Why the project has no versions, for example because git is missing.
 let problem = "";
 
 async function startVersions() {
@@ -29,15 +22,15 @@ async function startVersions() {
   }
 }
 
-// Instead of the graph, tells why there is nothing to compare.
 function showProblem(mode) {
+  // Shows why there is nothing to compare.
   const name = { compare: "Compare", history: "History" }[mode];
   page.toggleAttribute("data-problem", Boolean(name));
   byId("problem").replaceChildren(...(name ? [element("h1", `${name} is not available`), element("p", problem)] : []));
 }
 
-// Leaving the comparison keeps it for the next time, closing it does not.
 function setMode(mode) {
+  // Switches between Graph, Compare and History.
   if (versions.old && mode !== "compare") {
     sessionStorage.setItem("comparison", location.search);
     location.search = mode === "history" ? "history" : "";
@@ -53,7 +46,6 @@ function setMode(mode) {
     showProblem(mode);
     mode = "graph";
   }
-  // Keeps the history open after a reload.
   if (!versions.old) history.replaceState(null, "", mode === "history" ? "?history" : location.pathname);
   page.dataset.mode = mode;
   for (const name of ["graph", "compare", "history"]) {
@@ -84,7 +76,6 @@ function showVersions(details) {
   byId("base-newer").hidden = !reversed || isSame;
   byId("same-versions").hidden = !isSame;
   byId("only-changes").disabled = !versions.old || isSame;
-  // The older side of a comparison is always a branch or commit.
   byId("swap-versions").disabled = !versions.old || !versions.new;
 }
 
@@ -167,7 +158,6 @@ async function findVersions() {
   }
 }
 
-// Loads the next page when the end of the list is nearly visible.
 async function loadMoreVersions() {
   const current = request;
   const rest = pickerList.scrollHeight - pickerList.scrollTop - pickerList.clientHeight;
@@ -253,14 +243,12 @@ for (const mode of ["compare", "history"]) {
 }
 
 pickerSearch.addEventListener("input", () => {
-  // Enter must not choose from the list of an earlier search.
   request = null;
   activate(null);
   clearTimeout(typing);
   typing = setTimeout(() => picking && findVersions(), 150);
 });
 picker.addEventListener("keydown", (event) => {
-  // The page has its own use for some of these keys.
   event.stopPropagation();
   const options = versionOptions();
   const index = options.findIndex((option) => option.classList.contains("current"));

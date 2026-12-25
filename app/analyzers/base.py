@@ -1,5 +1,3 @@
-"""The interface every analyzer implements."""
-
 import os
 from abc import ABC, abstractmethod
 from collections.abc import Set
@@ -14,20 +12,11 @@ class Analyzer(ABC):
 
     @abstractmethod
     def read(self, source: bytes) -> Any:
-        """Return everything that link() needs to know about a file.
-
-        This may only depend on the content, because the result is reused for
-        all files and commits with the same content.
-        """
+        """Return what link() needs to know. It may only depend on the content."""
 
     @abstractmethod
     def link(self, file: str, content: Any, files: frozenset[str]) -> dict:
-        """Return the {"nodes": [...], "links": [...]} of a file.
-
-        File ids are paths relative to the project, with forward slashes. The
-        file itself is the first node. "content" is the result of read(), and
-        "files" holds the ids of all project files, for resolving links.
-        """
+        """Return the nodes and links of a file. The file itself is the first node."""
 
 
 def file_graph(
@@ -51,5 +40,4 @@ def file_graph(
 
 
 def closeness(first: str, second: str) -> int:
-    """Return how many leading folders two files share."""
     return len(os.path.commonprefix([first.split("/"), second.split("/")]))

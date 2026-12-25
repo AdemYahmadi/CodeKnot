@@ -1,5 +1,3 @@
-"""JavaScript analyzer: finds imports and require calls with Tree-sitter."""
-
 import posixpath
 from collections.abc import Set
 from pathlib import Path
@@ -25,7 +23,6 @@ IMPORTS = Query(
     """,
 )
 
-# Imports may leave out these endings, or name a folder with an index file.
 ENDINGS = [".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".json"]
 
 
@@ -45,11 +42,9 @@ class JavaScriptAnalyzer(Analyzer):
 
 def resolve(name: str, file: str, files: Set[str]) -> str | None:
     """Return the imported file, or None if it is not in the project."""
-    # Other names are packages or built-in modules.
     if name not in {".", ".."} and not name.startswith(("./", "../")):
         return None
 
-    # Bundlers allow suffixes such as "./logo.svg?url".
     name = name.split("?")[0]
     target = posixpath.normpath(posixpath.join(posixpath.dirname(file), name))
     index = "index" if target == "." else f"{target}/index"

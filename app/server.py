@@ -1,5 +1,3 @@
-"""Local web server for the web page and its data."""
-
 import json
 import sys
 import webbrowser
@@ -24,16 +22,8 @@ CODE_TIME = code_time()
 
 
 def create_server(folder: Path, port: int) -> ThreadingHTTPServer:
-    """Return a server for WEB_DIR and the data of a project folder.
-
-    /graph.json is the current graph, a comparison with ?old=...&new=... or the
-    changes of one commit with ?commit=...
-    /history.json lists the commits from the oldest to the newest.
-    /links.json?commits=...,... tells which commits added or removed links.
-    /versions.json?search=...&skip=... lists the versions that can be compared.
-    """
+    """Return a server for the web page and the data of a project."""
     project = folder.resolve().name or str(folder.resolve())
-    # Building a graph uses all of one processor, so do one at a time.
     lock = Lock()
 
     class Handler(SimpleHTTPRequestHandler):
@@ -44,7 +34,6 @@ def create_server(folder: Path, port: int) -> ThreadingHTTPServer:
             url = urlsplit(self.path)
             query = dict(parse_qsl(url.query))
             try:
-                # The page is always the newest one and would not fit to old code.
                 if url.path.endswith(".json") and code_time() != CODE_TIME:
                     raise ValueError("CodeKnot was updated. Stop it with Ctrl+C and start it again.")
                 if url.path in ("/versions.json", "/history.json") or "old" in query or "commit" in query:
@@ -103,9 +92,8 @@ def serve(folder: Path, port: int = 8000) -> None:
 
 
 def serve_desktop(folder: Path) -> None:
-    """Serve the desktop app on a free port, which is printed, until it closes stdin."""
+    """Serve the desktop app until it closes stdin."""
     with create_server(folder, 0) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         print(server.server_port, flush=True)
-        # Also ends if the desktop app crashes, so that no server is left behind.
         sys.stdin.read()

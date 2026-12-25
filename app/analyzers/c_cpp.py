@@ -1,5 +1,3 @@
-"""C and C++ analyzer: finds includes with Tree-sitter."""
-
 import posixpath
 from collections import defaultdict
 from functools import lru_cache
@@ -10,7 +8,6 @@ from tree_sitter import Language, Parser, Query, QueryCursor
 
 from app.analyzers.base import Analyzer, closeness, file_graph
 
-# The C++ grammar reads the includes of C files as well.
 CPP = Language(tree_sitter_cpp.language())
 INCLUDES = Query(
     CPP, "(preproc_include path: [(string_literal) (system_lib_string)] @path)"
@@ -20,8 +17,6 @@ CPP_SOURCES = {".cc", ".cpp", ".cxx", ".c++"}
 CPP_HEADERS = {".hh", ".hpp", ".hxx", ".h++"}
 CPP_ENDINGS = CPP_SOURCES | CPP_HEADERS | {".inl", ".ipp", ".tpp"}
 
-# <string.h> means the system header, even if the project has its own string.h.
-# The list holds the C standard headers and the common POSIX ones.
 SYSTEM_HEADERS = {
     f"{name}.h"
     for name in (
@@ -47,14 +42,12 @@ class CCppAnalyzer(Analyzer):
         path = Path(file)
         targets = {resolve(include, file, files) for include in content} - {None}
 
-        # Both languages use .h, so headers follow the rest of the project.
         is_cpp = path.suffix in CPP_ENDINGS
         if path.suffix == ".h":
             is_cpp = is_mostly_cpp(files)
         language = "c++" if is_cpp else "c"
         graph = file_graph(file, language, targets, "include")
 
-        # A source file that includes the header of the same name implements it.
         if path.suffix in CPP_SOURCES | {".c"}:
             for target in sorted(targets):
                 header = Path(target)
@@ -75,7 +68,6 @@ def resolve(include: str, file: str, files: frozenset[str]) -> str | None:
     elif name in SYSTEM_HEADERS:
         return None
 
-    # The compiler's include folders are unknown, so prefer the closest match.
     matches = [
         candidate
         for candidate in files_by_name(files).get(posixpath.basename(name), [])

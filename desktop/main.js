@@ -1,5 +1,3 @@
-// The desktop app: a window for the web page, and the Python server behind it.
-
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, screen, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -9,14 +7,11 @@ const { WEB_DIR, startServer } = require("./server");
 const { readState, saveState } = require("./state");
 const { fitBounds, usualBounds } = require("./bounds");
 
-// The port of the server is different every time. With an address that stays the
-// same, the page finds the theme and the layouts it has stored.
 const ORIGIN = "codeknot://app";
 const WELCOME_DIR = path.join(__dirname, "welcome");
 const BACKGROUND = { dark: "#0e0e11", light: "#fafafa" };
 const MIN_SIZE = { width: 640, height: 480 };
 const MAX_RECENT = 8;
-// Nothing from other servers. The page has a small inline script and inline styles.
 const CONTENT_POLICY = "default-src 'self' 'unsafe-inline' data: blob:; object-src 'none'; base-uri 'none'";
 
 protocol.registerSchemesAsPrivileged([
@@ -27,8 +22,8 @@ let window = null;
 let server = null;
 let isOpening = false;
 
-// The data comes from the server, and the files of the page directly from their folder.
 async function answer(request) {
+  // Serves the page from its folder and the data from the server.
   const { host, pathname, search } = new URL(request.url);
   if (host !== "app" || request.method !== "GET") return new Response(null, { status: 404 });
   let response;
@@ -64,8 +59,6 @@ function createWindow() {
     minHeight: MIN_SIZE.height,
     title: "CodeKnot",
     backgroundColor: BACKGROUND[theme],
-    // The top bar of the page is the title bar. It gets the place of the window
-    // buttons from the overlay, also in full screen.
     ...(process.platform === "darwin"
       ? { titleBarStyle: "hidden", titleBarOverlay: true, trafficLightPosition: { x: 16, y: 17 } } : {}),
     webPreferences: {
@@ -84,7 +77,6 @@ function createWindow() {
 
 async function showPage(address) {
   if (!window) createWindow();
-  // What the page remembers for this session belongs to the last project.
   if (window.webContents.getURL().startsWith(ORIGIN)) {
     await window.webContents.executeJavaScript("sessionStorage.clear()");
   }
@@ -162,7 +154,6 @@ ipcMain.handle("recent", (event) => (isOwnPage(event)
     place: path.dirname(folder).replace(app.getPath("home"), "~"),
   })) : []));
 ipcMain.on("choose-folder", (event) => isOwnPage(event) && chooseFolder());
-// The page can only open what the user has chosen before.
 ipcMain.on("open-recent", (event, folder) => {
   if (isOwnPage(event) && recentFolders().includes(folder)) openFolder(folder);
 });

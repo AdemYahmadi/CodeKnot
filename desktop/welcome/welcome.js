@@ -1,5 +1,3 @@
-// The screen without an open project.
-
 const byId = (id) => document.getElementById(id);
 const page = document.documentElement;
 

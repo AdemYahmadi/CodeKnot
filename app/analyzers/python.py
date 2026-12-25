@@ -1,5 +1,3 @@
-"""Python analyzer: finds imports with Tree-sitter."""
-
 from collections.abc import Iterator, Set
 from pathlib import Path
 from typing import NamedTuple
@@ -15,7 +13,6 @@ IMPORTS = Query(PYTHON, "[(import_statement) (import_from_statement)] @import")
 
 class Import(NamedTuple):
     names: list[list[str]]
-    # Only for "from" imports. The level is the number of leading dots.
     module: list[str] | None = None
     level: int = 0
 
@@ -55,7 +52,7 @@ def read_import(statement: Node) -> Import:
 def find_targets(
     statement: Import, file: str, folders: list[str], files: Set[str]
 ) -> Iterator[str]:
-    """Yield the project files that one import statement refers to."""
+    """Yield the project files that an import refers to."""
     names, module, level = statement
     if module is None:
         for name in names:
@@ -68,7 +65,6 @@ def find_targets(
             return
         folders = ["".join(f"{folder}/" for folder in parents[: len(parents) + 1 - level])]
 
-    # An imported name is either a submodule or something inside the module.
     for name in names or [[]]:
         target = resolve(folders, module + name, files) or resolve(folders, module, files)
         if target:
@@ -80,19 +76,14 @@ def module_parts(name: Node) -> list[str]:
 
 
 def import_folders(file: str, files: Set[str]) -> list[str]:
-    """Return the folders where absolute imports of a file may start.
-
-    Each one ends with a slash, except for the project itself, which is "".
-    """
+    """Return the folders where absolute imports may start."""
     parts = file.split("/")[:-1]
     folders = ["".join(f"{part}/" for part in parts[:end]) for end in range(len(parts), -1, -1)]
-    # Folders inside a package are not import roots, the project root always is.
     folders = [folder for folder in folders if not folder or f"{folder}__init__.py" not in files]
     return folders + ["src/"]
 
 
 def resolve(folders: list[str], parts: list[str], files: Set[str]) -> str | None:
-    """Return the file of a module, or None if it is not in the project."""
     module = "/".join(filter(None, parts))
     endings = [f"{module}/__init__.py", f"{module}.py"] if module else ["__init__.py"]
     for folder in folders:
