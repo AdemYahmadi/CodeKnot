@@ -36,6 +36,10 @@
         "to": "python"
       },
       {
+        "from": "licenses",
+        "to": "python/licenses"
+      },
+      {
         "from": "../LICENSE",
         "to": "LICENSE"
       }
