@@ -58,12 +58,6 @@ python -m app examples/sample_python
 
 Pass the path of any other project folder to see its graph. Stop with Ctrl+C.
 
-To run the tests:
-
-```sh
-python -m pytest
-```
-
 ## Build the app
 
 This also needs Node.js 22.12 or newer. Start with the steps above, then:
