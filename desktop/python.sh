@@ -41,5 +41,6 @@ find bin -mindepth 1 ! -name python3 ! -name python3.14 -delete
 cd lib/python3.14
 rm -rf ensurepip idlelib test tkinter turtledemo pydoc_data config-3.14* site-packages/pip site-packages/pip-*
 rm -f lib-dynload/_tkinter* lib-dynload/_test*
-# The app is read-only, so Python cannot store the compiled files itself.
-../../bin/python3 -m compileall -q --invalidation-mode unchecked-hash .
+# The app is read-only, so Python cannot store the compiled files itself. The files
+# that pip has compiled are replaced, because they contain the path of this folder.
+../../bin/python3 -B -m compileall -q -f --invalidation-mode unchecked-hash .
